@@ -61,6 +61,9 @@ python -m esptool --chip esp32 merge_bin -o "$DIST/deskclock-full.bin" "${HDR[@]
     0xE0000 "$CB/deskclock.bin" >/dev/null
 rm "$DIST/otadata.bin"
 cp "$CB/deskclock.bin" "$DIST/deskclock-ota.bin"
+# keep the exact ELF of every release: a crash dump only decodes against it
+mkdir -p "$FW/elf-archive"
+cp "$CB/deskclock.elf" "$FW/elf-archive/deskclock-$VER-$(sha256sum "$CB/deskclock.elf" | cut -c1-9).elf"
 cp "$UB/updater.bin" "$DIST/updater.bin"
 
 # ---- secrets gate -----------------------------------------------------------

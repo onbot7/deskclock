@@ -40,3 +40,4 @@ dist/
 firmware/*.log
 firmware/updater/*.log
 firmware/updater/build*/
+firmware/elf-archive/

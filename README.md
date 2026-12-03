@@ -27,7 +27,7 @@ The ring's brightness is capped in firmware to stay under 250 mA.
 
 ## Install
 
-Flash a new clock with esptool:
+Flash a new clock from the browser at [onbot7.github.io/deskclock/flasher](https://onbot7.github.io/deskclock/flasher/) (Chrome or Edge), or with esptool:
 
 ```sh
 esptool.py --chip esp32 write_flash 0x0 deskclock-full.bin

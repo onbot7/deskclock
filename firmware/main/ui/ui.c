@@ -264,41 +264,6 @@ static void x_cb(void *var, int32_t v)
     lv_obj_set_x((lv_obj_t *)var, v);
 }
 
-static void ty_cb(void *var, int32_t v)
-{
-    lv_obj_set_style_translate_y((lv_obj_t *)var, v, 0);
-}
-
-/* Slide entrance: the hero block under the hub header (kicker, big number,
- * first lines) glides up 12 px, row by row, while the header slides in.
- * Transform only (no opacity: translucent layers are what stuttered) and only
- * the top of the slide, so each frame stays a small SPI transfer. */
-static void content_glide(int id)
-{
-    lv_obj_t *obj = s_slide_obj[id];
-    uint32_t n = lv_obj_get_child_count(obj);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *c = lv_obj_get_child(obj, (int32_t)i);
-        if (c == s_backdrop[id] || c == s_hub[id] || lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) {
-            continue;
-        }
-        int32_t y = lv_obj_get_y(c);
-        if (y < 48 || y >= 150) {
-            continue;
-        }
-        lv_anim_t a;
-        lv_anim_init(&a);
-        lv_anim_set_var(&a, c);
-        lv_anim_set_exec_cb(&a, ty_cb);
-        lv_anim_set_values(&a, 12, 0);
-        lv_anim_set_duration(&a, 240);
-        lv_anim_set_delay(&a, 40 + (uint32_t)((y - 48) / 24) * 30);
-        lv_anim_set_early_apply(&a, true);
-        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-        lv_anim_start(&a);
-    }
-}
-
 static void anim(void *var, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t ms,
                  lv_anim_path_cb_t path, lv_anim_completed_cb_t done)
 {
@@ -366,7 +331,6 @@ static void show_slide(int id, const app_state_t *st)
             lv_label_set_text(next, nx != id ? hub_name(nx, t, sizeof(t)) : "");
         }
         anim(s_hub[id], x_cb, 6 + 90, 6, 380, lv_anim_path_ease_out, NULL);
-        content_glide(id);
     }
 
     if (id >= 9 && id <= 12) {
