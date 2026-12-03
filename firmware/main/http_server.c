@@ -675,7 +675,7 @@ static esp_err_t h_wifi(httpd_req_t *req)
 }
 
 /* POST /quake {"src":"usgs|emsc","events":[...]} - USGS/EMSC fetched by the
- * apps; the clock only polls GFZ itself as a fallback. */
+ * apps; the clock never fetches quakes itself. */
 static esp_err_t h_quake(httpd_req_t *req)
 {
     if (!authorised(req)) {

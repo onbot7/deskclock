@@ -87,7 +87,7 @@ typedef struct {
     float   lat;
     float   lon;
     bool    interrupt;
-    char    src[8];              /* usgs / emsc / gfz */
+    char    src[8];              /* usgs / emsc */
     int64_t updated_us;
 } quake_info_t;
 
