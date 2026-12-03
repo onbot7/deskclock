@@ -410,7 +410,27 @@ verify:
         ESP_LOGE(TAG, "header re-read failed");
         goto out;
     }
+    if (header[0] != 'W' || header[1] != 'A' || header[2] != 'L' || header[3] != 'L' ||
+        rd16(header + 4) < 2) {
+        /* blank partition (a new clock): start the v2 header that
+         * tools/wallpaper.py would have written, all slots empty, or the
+         * upload vanishes on the next boot */
+        memset(header, 0xFF, sizeof(header));
+        memcpy(header, "WALL", 4);
+        wr16(header + 4, 2);
+        wr16(header + 6, WALLPAPER_SLOTS);
+        wr32(header + 8, 16 + WALLPAPER_SLOTS * WALL_ENTRY_SIZE);
+        wr32(header + 12, 0);
+        for (int i = 0; i < WALLPAPER_SLOTS; i++) {
+            uint8_t *x = header + 16 + i * WALL_ENTRY_SIZE;
+            memset(x, 0, WALL_ENTRY_SIZE);
+            wr16(x, (uint16_t)(i + 1));
+            wr32(x + 8, WALL_SLOT_BASE + (uint32_t)i * WALLPAPER_SLOT_SIZE);
+        }
+        ESP_LOGW(TAG, "blank wallpaper partition: new header");
+    }
     uint8_t *e = header + 16 + slot * WALL_ENTRY_SIZE;
+    wr16(e, (uint16_t)(slot + 1));
     wr16(e + 2, WALLPAPER_W);
     wr16(e + 4, WALLPAPER_H);
     wr16(e + 6, WALL_FMT_RGB565);

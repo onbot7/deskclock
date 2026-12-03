@@ -25,3 +25,7 @@ CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=8192
 
 # QEMU's flash model has no QIO (the QIE bit never sets and esp_flash init asserts).
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# Boot faster in the emulator: hashing the whole app on every start takes
+# seconds of emulated CPU, and nothing in QEMU can corrupt it.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ALWAYS=y

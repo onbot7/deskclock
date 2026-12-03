@@ -15,8 +15,8 @@ android {
         applicationId = "dev.onbot.deskclock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 210
-        versionName = "2.1.0"
+        versionCode = 211
+        versionName = "2.1.1"
         /* AndroidX ships ~80 locales; the app has one. Saves APK size. */
         resourceConfigurations += listOf("en")
     }

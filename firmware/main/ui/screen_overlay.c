@@ -37,7 +37,7 @@ struct overlay_screen {
     uint32_t r_tick;
     fb_t fb_prov, fb_off;
     lv_obj_t *pair, *pair_qr;          /* Pair Mode, built on first use */
-    fb_t fb_pair;
+    lv_obj_t *p_ip, *p_port, *p_state, *p_tok, *p_host;
 };
 
 static lv_obj_t *panel(lv_obj_t *parent)
@@ -342,17 +342,46 @@ void overlay_show_pair(overlay_t *o, const app_state_t *st)
     if (!o) {
         return;
     }
+    /* Metro, like the slides: hub header, accent kicker, the QR on a white
+     * card with the address beside it, the token big in groups of 8 */
     if (!o->pair) {
         o->pair = panel(o->root);
-        fb_build(&o->fb_pair, o->pair, "Pair Mode", "Close");
-        lv_label_set_text(o->fb_pair.hint, "Tap the pad to\nclose this screen");
+        lv_obj_set_style_bg_color(o->pair, lv_color_black(), 0);
+        lv_obj_t *t = label(o->pair, 10, 4, 400, &hub_44, C_TEXT, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text(t, "pair");
+        theme_kicker(o->pair, 12, 54, "SCAN IT IN THE APP");
+        lv_obj_t *card = lv_obj_create(o->pair);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_pos(card, 12, 74);
+        lv_obj_set_size(card, 116, 116);
+        lv_obj_set_style_bg_color(card, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 #if LV_USE_QRCODE
-        o->pair_qr = lv_qrcode_create(o->pair);
-        lv_qrcode_set_size(o->pair_qr, 112);
+        o->pair_qr = lv_qrcode_create(card);
+        lv_qrcode_set_size(o->pair_qr, 104);
         lv_qrcode_set_dark_color(o->pair_qr, lv_color_black());
         lv_qrcode_set_light_color(o->pair_qr, lv_color_white());
-        lv_obj_set_pos(o->pair_qr, 10, 32);
+        lv_obj_set_pos(o->pair_qr, 6, 6);
 #endif
+        lv_obj_t *k = label(o->pair, 140, 76, 88, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text(k, "IP");
+        lv_obj_set_style_text_letter_space(k, 2, 0);
+        o->p_ip = label(o->pair, 140, 91, 92, &small_14, C_TEXT, LV_TEXT_ALIGN_LEFT);
+        o->p_port = label(o->pair, 140, 109, 92, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        k = label(o->pair, 140, 138, 88, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text(k, "STATUS");
+        lv_obj_set_style_text_letter_space(k, 2, 0);
+        o->p_state = label(o->pair, 140, 153, 92, &small_14, C_TEXT, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_long_mode(o->p_state, LV_LABEL_LONG_WRAP);
+        k = label(o->pair, 12, 204, 120, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text(k, "TOKEN");
+        lv_obj_set_style_text_letter_space(k, 2, 0);
+        o->p_tok = label(o->pair, 12, 219, SCREEN_W - 24, &body_18, C_TEXT, LV_TEXT_ALIGN_LEFT);
+        lv_obj_set_style_text_letter_space(o->p_tok, 1, 0);
+        o->p_host = label(o->pair, 12, 270, SCREEN_W - 24, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        k = label(o->pair, 12, 298, SCREEN_W - 24, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_text(k, "tap the pad to close");
     }
     char payload[112];
     snprintf(payload, sizeof(payload), "{\"ip\":\"%s\",\"p\":%d,\"t\":\"%s\"}", wifi_ip(),
@@ -364,18 +393,24 @@ void overlay_show_pair(overlay_t *o, const app_state_t *st)
         lv_qrcode_update(o->pair_qr, payload, strlen(payload));
     }
 #endif
-    fb_t *f = &o->fb_pair;
-    char host[40], t1[20], t2[20];
-    snprintf(host, sizeof(host), "%s.local", g_cfg.hostname);
-    snprintf(t1, sizeof(t1), "%.16s", g_cfg.api_token);
-    snprintf(t2, sizeof(t2), "%.16s", g_cfg.api_token + (strlen(g_cfg.api_token) > 16 ? 16 : strlen(g_cfg.api_token)));
-    fb_line(f, 0, "In the app", "Pair, Scan QR code", 0);
-    char ipport[32];
-    snprintf(ipport, sizeof(ipport), "%s:%d", wifi_ip(), CONFIG_DESKCLOCK_API_PORT);
-    fb_line(f, 1, "Clock IP", ipport, 0);
-    fb_line(f, 2, "Host", host, 0);
-    fb_line(f, 3, "Token", t1, FB_GREEN);
-    fb_line(f, 4, "      ", t2, FB_GREEN);
-    fb_line(f, 5, "Status", g_cfg.paired ? "a phone is paired" : "waiting for a phone", g_cfg.paired ? FB_GREEN : 0);
+    lv_label_set_text(o->p_ip, wifi_ip());
+    ui_label_fmt(o->p_port, "port %d", CONFIG_DESKCLOCK_API_PORT);
+    lv_label_set_text(o->p_state, g_cfg.paired ? "paired" : "waiting");
+    lv_obj_set_style_text_color(o->p_state, theme_color(g_cfg.paired ? FB_GREEN : C_TEXT), 0);
+    /* a made-on-the-clock token (32 hex) in groups of 8, two a line; the app
+     * ignores the spaces. Any other token (set at build time) as it is. */
+    char tok[64];
+    size_t n = 0;
+    const char *src = g_cfg.api_token;
+    bool group = strlen(src) == 32;
+    for (size_t i = 0; src[i] && n + 3 < sizeof(tok); i++) {
+        if (group && i && i % 8 == 0) {
+            tok[n++] = (i % 16 == 0) ? '\n' : ' ';
+        }
+        tok[n++] = src[i];
+    }
+    tok[n] = '\0';
+    lv_label_set_text(o->p_tok, tok);
+    ui_label_fmt(o->p_host, "or %s.local", g_cfg.hostname);
     show_only(o, o->pair);
 }

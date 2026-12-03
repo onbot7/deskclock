@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,7 +80,7 @@ fun CardsScreen(modifier: Modifier = Modifier, snackbar: (String) -> Unit) {
         }
     }
 
-    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         SectionCard(title = "CARDS ON THE CLOCK") {
             if (!loaded) MetroHint("Connecting to the clock...")
             if (loaded && cards.isEmpty()) MetroHint("No cards yet. Add a note or a markets card.")

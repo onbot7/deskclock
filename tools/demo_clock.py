@@ -41,13 +41,14 @@ class Clock:
         h.update(headers or {})
         r = urllib.request.Request(self.base + path, data=body, headers=h,
                                    method="POST" if body is not None else "GET")
-        for attempt in range(6):
+        for attempt in range(20):
             try:
                 with urllib.request.urlopen(r, timeout=timeout) as f:
                     return f.read()
             except urllib.error.HTTPError as e:
-                if e.code == 503 and attempt < 5:      # clock busy (HTTPS): retry
-                    time.sleep(1.5)
+                # clock busy (an HTTPS fetch, e.g. weather right after boot): retry
+                if e.code == 503 and attempt < 19:
+                    time.sleep(2)
                     continue
                 raise
 
@@ -158,6 +159,21 @@ def text_img(text, px, box_w, box_h, wrap=False, font=FONT):
 
 # ---- demo -----------------------------------------------------------------
 
+def send_music(c, title, artist):
+    c.req("/media", {"source": "APP", "playing": True, "title": title, "artist": artist,
+                     "album": "Night Drive", "duration_ms": 214000, "position_ms": 61000, "rate": 1.0,
+                     "art_id": "demo0001"})
+    c.req("/media/art", cover_r565(), "application/octet-stream", {"X-Art-Id": "demo0001"}, timeout=60)
+    c.req("/media/text?slot=title", text_img(title, 21, 216, 28), "application/octet-stream")
+    c.req("/media/text?slot=artist", text_img(artist, 16, 136, 22), "application/octet-stream")
+    c.req("/media/text?slot=lyric", text_img("we drove until the city lights became the stars",
+                                            22, 216, 112, wrap=True), "application/octet-stream")
+    c.req("/media/text?slot=next", text_img("and the radio played our song", 15, 216, 24),
+          "application/octet-stream")
+    c.req("/media/map", "s=0:0,8000:2,40000:1,72000:3&l=8000,12000,16000,40000,44000,48000&b=104&o=120",
+          "text/plain")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
@@ -165,6 +181,9 @@ def main():
     ap.add_argument("--token", required=True)
     ap.add_argument("--wall", action="append", default=[])
     ap.add_argument("--skip-walls", action="store_true")
+    ap.add_argument("--music", action="store_true",
+                    help="only re-send the playing track and its lyric lines (the clock "
+                         "drops lyric lines when it leaves the music slide)")
     a = ap.parse_args()
     c = Clock(a.host, a.port, a.token)
     now = int(time.time())
@@ -185,18 +204,10 @@ def main():
 
     # music: a made-up track
     title, artist = "Neon Avenue", "City Lights"
-    c.req("/media", {"source": "APP", "playing": True, "title": title, "artist": artist,
-                     "album": "Night Drive", "duration_ms": 214000, "position_ms": 61000, "rate": 1.0,
-                     "art_id": "demo0001"})
-    c.req("/media/art", cover_r565(), "application/octet-stream", {"X-Art-Id": "demo0001"}, timeout=60)
-    c.req("/media/text?slot=title", text_img(title, 21, 216, 28), "application/octet-stream")
-    c.req("/media/text?slot=artist", text_img(artist, 16, 136, 22), "application/octet-stream")
-    c.req("/media/text?slot=lyric", text_img("we drove until the city lights became the stars",
-                                            22, 216, 112, wrap=True), "application/octet-stream")
-    c.req("/media/text?slot=next", text_img("and the radio played our song", 15, 216, 24),
-          "application/octet-stream")
-    c.req("/media/map", "s=0:0,8000:2,40000:1,72000:3&l=8000,12000,16000,40000,44000,48000&b=104&o=120",
-          "text/plain")
+    if a.music:
+        send_music(c, title, artist)
+        return
+    send_music(c, title, artist)
 
     # cards: a note and a markets card
     c.req("/cards", {"cards": [

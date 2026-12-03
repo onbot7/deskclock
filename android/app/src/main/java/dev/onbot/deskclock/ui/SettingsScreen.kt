@@ -156,7 +156,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = token,
-                onValueChange = { token = it.trim() },
+                onValueChange = { token = it.filterNot { c -> c.isWhitespace() } },
                 label = { Text("API token") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),

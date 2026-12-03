@@ -2,6 +2,8 @@
 
 A desk clock built on a plain ESP32 with a 2.8" screen and a 7-LED ring, styled after the Zune and Windows Phone. A phone app feeds it everything the ESP32 can't do well: music, lyrics, notifications, wallpapers.
 
+![Every screen on the clock](docs/screens/clock-all.png)
+
 ## What it does
 
 - **Clock** over your own wallpaper. Text colour and accent follow the picture.
@@ -11,6 +13,8 @@ A desk clock built on a plain ESP32 with a 2.8" screen and a 7-LED ring, styled 
 - **Touch pad** made of foil behind the case. Tap for the next slide, hold to keep one on screen, hold 3 s to pair a phone.
 - **Updates over Wi-Fi** from the app, with automatic rollback if the new firmware fails to boot.
 - **Setup without a computer.** With no Wi-Fi, the clock opens its own network and shows a QR code to join it.
+
+<img src="docs/screens/clock/boot.gif" width="240" alt="Boot animation over the wallpaper">
 
 ## Hardware
 

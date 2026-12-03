@@ -33,15 +33,27 @@ if [ ! -f "$BUILD/deskclock.bin" ]; then
     exit 1
 fi
 
-# Generate the merged flash image the same way idf.py qemu does.
-cd "$BUILD"
+# Flash image: built once, then kept between runs so NVS, LittleFS and the
+# wallpapers survive (no reformat, no re-upload of demo data). A newer build
+# only rewrites the app region. --fresh starts over with a blank image.
 # The clock lives in ota_0 (0xE0000) like on the real board: flash_args puts
 # it in the factory slot, which only fits the updater. With otadata blank the
 # bootloader finds the empty factory slot and falls through to ota_0.
-sed -e 's/^0x20000 deskclock.bin$/0xe0000 deskclock.bin/' \
-    -e '/ota_data_initial.bin/d' flash_args > qemu_flash_args
-python -m esptool --chip=esp32 merge_bin --output=qemu_flash.bin \
-    --fill-flash-size=4MB @qemu_flash_args >/dev/null
+cd "$BUILD"
+if [[ " ${*} " == *" --fresh "* ]]; then rm -f qemu_flash.bin; fi
+if [ ! -f qemu_flash.bin ]; then
+    sed -e 's/^0x20000 deskclock.bin$/0xe0000 deskclock.bin/' \
+        -e '/ota_data_initial.bin/d' flash_args > qemu_flash_args
+    python -m esptool --chip=esp32 merge_bin --output=qemu_flash.bin \
+        --fill-flash-size=4MB @qemu_flash_args >/dev/null
+    echo "new flash image (blank settings and storage)"
+elif [ deskclock.bin -nt qemu_flash.bin ] || [ bootloader/bootloader.bin -nt qemu_flash.bin ]; then
+    # app slot is 0x190000: clear it, then write the new app; data partitions untouched
+    dd if=/dev/zero of=qemu_flash.bin bs=4096 seek=$((0xE0000 / 4096)) count=$((0x190000 / 4096)) conv=notrunc status=none
+    dd if=deskclock.bin of=qemu_flash.bin bs=4096 seek=$((0xE0000 / 4096)) conv=notrunc status=none
+    dd if=bootloader/bootloader.bin of=qemu_flash.bin bs=4096 seek=1 conv=notrunc status=none
+    echo "updated the app in the kept flash image (settings and storage kept)"
+fi
 if [ ! -f qemu_efuse.bin ]; then
     # Same blob idf.py qemu writes for esp32 (chip revision 3).
     python -c 'import sys; sys.stdout.buffer.write(bytes.fromhex("00" * 13 + "80" + "00" * 8 + "10" + "00" * 101))' \

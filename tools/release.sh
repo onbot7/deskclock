@@ -99,5 +99,17 @@ else
 fi
 
 (cd "$DIST" && sha256sum *.bin > SHA256SUMS)
+
+# the browser flasher (docs/flasher, GitHub Pages) serves its own copy:
+# same image, manifest version in step with it
+cp "$DIST/deskclock-full.bin" "$ROOT/docs/flasher/deskclock-full.bin"
+python3 - "$ROOT/docs/flasher/manifest.json" "$VER" <<'PY'
+import json, sys
+p, ver = sys.argv[1], sys.argv[2]
+m = json.load(open(p))
+m["version"] = ver
+open(p, "w").write(json.dumps(m, indent=2) + "\n")
+PY
+echo "flasher: docs/flasher updated to $VER (commit it with the release)"
 echo "== dist/"
 ls -l "$DIST"

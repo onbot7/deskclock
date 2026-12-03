@@ -1,5 +1,6 @@
 package dev.onbot.deskclock.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,7 +67,7 @@ fun FocusScreen(modifier: Modifier = Modifier, snackbar: (String) -> Unit) {
         }
     }
 
-    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         val s = state
         val active = s != null && s.phase != "idle"
         SectionCard(title = if (active) s!!.phase.replace('_', ' ').uppercase() + " · ROUND ${s.round} OF ${s.rounds}" else "FOCUS") {

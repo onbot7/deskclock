@@ -1,11 +1,16 @@
 {
   "name": "deskclock",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "new_install_prompt_erase": false,
   "builds": [
     {
       "chipFamily": "ESP32",
-      "parts": [{ "path": "deskclock-full.bin", "offset": 0 }]
+      "parts": [
+        {
+          "path": "deskclock-full.bin",
+          "offset": 0
+        }
+      ]
     }
   ]
 }

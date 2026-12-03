@@ -177,7 +177,7 @@ fun PairingScreen(onPaired: () -> Unit) {
 
             OutlinedTextField(
                 value = token,
-                onValueChange = { token = it.trim() },
+                onValueChange = { token = it.filterNot { c -> c.isWhitespace() } },
                 label = { Text("API token") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -216,25 +216,30 @@ fun PairingScreen(onPaired: () -> Unit) {
                 Text(if (busy) "Checking…" else "Connect")
             }
 
-            OutlinedButton(
-                onClick = {
-                    host = "10.0.2.2"
-                    port = "8266"
-                    token = "devtoken123"
-                    error = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !busy,
-            ) {
-                Text("Fill mock-server defaults")
-            }
+            // emulator / mock-server shortcut: debug builds only
+            val debuggable = (androidx.compose.ui.platform.LocalContext.current.applicationInfo.flags and
+                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (debuggable) {
+                OutlinedButton(
+                    onClick = {
+                        host = "10.0.2.2"
+                        port = "8266"
+                        token = "devtoken123"
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                ) {
+                    Text("Fill mock-server defaults")
+                }
 
-            Text(
-                text = "Testing against the mock server? Run `python3 tools/mock_server.py` on your " +
-                    "computer and use its LAN IP, port 8266, token devtoken123.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextFaint,
-            )
+                Text(
+                    text = "Testing against the mock server? Run `python3 tools/mock_server.py` on your " +
+                        "computer and use its LAN IP, port 8266, token devtoken123.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextFaint,
+                )
+            }
         }
     }
 }
