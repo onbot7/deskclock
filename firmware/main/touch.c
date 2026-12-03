@@ -8,7 +8,7 @@
 #include "app_state.h"
 #include "ui/ui.h"
 #if !CONFIG_DESKCLOCK_QEMU
-#include "driver/touch_pad.h"
+#include "driver/touch_sens.h"
 #endif
 
 /* Foil pad behind the front acrylic on GPIO32 = TOUCH_PAD_NUM9.
@@ -32,6 +32,18 @@ static const char *TAG = "touch";
 static volatile uint16_t s_raw, s_base;
 static volatile uint32_t s_taps;
 static bool s_ok;
+#if !CONFIG_DESKCLOCK_QEMU
+static touch_channel_handle_t s_chan;
+
+/* Smoothed reading (software IIR, 10 ms), same counts as the old driver */
+static esp_err_t read_pad(uint16_t *out)
+{
+    uint32_t v = 0;
+    esp_err_t e = touch_channel_read_data(s_chan, TOUCH_CHAN_DATA_TYPE_SMOOTH, &v);
+    *out = v > 0xFFFF ? 0xFFFF : (uint16_t)v;
+    return e;
+}
+#endif
 
 uint16_t touch_raw(void) { return s_raw; }
 uint16_t touch_baseline(void) { return s_base; }
@@ -42,14 +54,32 @@ void touch_init(void)
 #if CONFIG_DESKCLOCK_QEMU
     ESP_LOGI(TAG, "QEMU: no touch sensor");
 #else
-    if (touch_pad_init() != ESP_OK) {
-        ESP_LOGE(TAG, "touch_pad_init failed");
+    /* Same measurement as the legacy driver used: 0x7FFF cycles of the 8 MHz
+     * clock (4.096 ms), widest swing 0.5..1.7 V (2.7 V high, 1 V attenuation)
+     * for the best sensitivity through the acrylic, fastest charge slope,
+     * floating initial voltage. So the counts and the 3 % threshold carry over. */
+    touch_sensor_sample_config_t sample =
+        TOUCH_SENSOR_V1_DEFAULT_SAMPLE_CONFIG(4.096f, TOUCH_VOLT_LIM_L_0V5, TOUCH_VOLT_LIM_H_1V7);
+    touch_sensor_config_t sens_cfg = TOUCH_SENSOR_DEFAULT_BASIC_CONFIG(1, &sample);
+    touch_sensor_handle_t sens = NULL;
+    if (touch_sensor_new_controller(&sens_cfg, &sens) != ESP_OK) {
+        ESP_LOGE(TAG, "touch controller init failed");
         return;
     }
-    /* widest voltage swing = best sensitivity through the acrylic */
-    touch_pad_set_voltage(TOUCH_HVOLT_2V7, TOUCH_LVOLT_0V5, TOUCH_HVOLT_ATTEN_1V);
-    touch_pad_config(PAD, 0);
-    touch_pad_filter_start(10);
+    touch_channel_config_t chan_cfg = {
+        .abs_active_thresh = {0},           /* we threshold in software (baseline-relative) */
+        .charge_speed = TOUCH_CHARGE_SPEED_7,
+        .init_charge_volt = TOUCH_INIT_CHARGE_VOLT_FLOAT,
+        .group = TOUCH_CHAN_TRIG_GROUP_BOTH,
+    };
+    touch_sensor_filter_config_t filt = TOUCH_SENSOR_DEFAULT_FILTER_CONFIG();
+    if (touch_sensor_new_channel(sens, PAD, &chan_cfg, &s_chan) != ESP_OK ||
+        touch_sensor_config_filter(sens, &filt) != ESP_OK ||
+        touch_sensor_enable(sens) != ESP_OK ||
+        touch_sensor_start_continuous_scanning(sens) != ESP_OK) {
+        ESP_LOGE(TAG, "touch channel init failed");
+        return;
+    }
     s_ok = true;
     ESP_LOGI(TAG, "foil pad on GPIO32 (touch ch %d), drop threshold %d%%", PAD, DROP_PCT);
 #endif
@@ -61,7 +91,7 @@ static void touch_task(void *arg)
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(300));            /* let the filter settle */
     uint16_t v = 0;
-    touch_pad_read_filtered(PAD, &v);
+    read_pad(&v);
     uint32_t base_x16 = (uint32_t)v << 4;       /* baseline in 1/16 units */
     int below = 0;
     bool down = false, held = false, long_held = false;
@@ -69,7 +99,7 @@ static void touch_task(void *arg)
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(PERIOD_MS));
-        if (touch_pad_read_filtered(PAD, &v) != ESP_OK) continue;
+        if (read_pad(&v) != ESP_OK) continue;
         uint32_t base = base_x16 >> 4;
         s_raw = v;
         s_base = (uint16_t)base;

@@ -2,6 +2,8 @@
 /* TJpgDec System Configurations R0.03          */
 /*----------------------------------------------*/
 
+/* our vendored copy is always on, whatever lv_conf says about LVGL's */
+#undef LV_USE_TJPGD
 #define LV_USE_TJPGD    1
 
 #define JD_SZBUF        512

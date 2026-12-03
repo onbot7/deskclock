@@ -386,16 +386,41 @@ static esp_err_t h_ota(httpd_req_t *req)
     }
     s_started = true;
     s_progress = 0;
-    status("preparing");
+    status("checking");
     bar(0, 0);
+    static char buf[4096];
+    size_t got = 0;
+    int timeouts = 0;
+    /* Look at the image before erasing anything: ESP32 app image (0xE9),
+     * app description (0xABCD5432) right after the 32 header bytes, and the
+     * project name "deskclock", so a wrong file can't replace the clock. */
+    while (got < 0x80) {
+        int r = httpd_req_recv(req, buf + got, 0x80 - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 3) {
+            continue;
+        }
+        if (r <= 0) {
+            return fail(req, "400 Bad Request", "UPLOAD CUT");
+        }
+        timeouts = 0;
+        got += (size_t)r;
+    }
+    const uint8_t *b = (const uint8_t *)buf;
+    uint32_t desc_magic = b[0x20] | (b[0x21] << 8) | (b[0x22] << 16) | ((uint32_t)b[0x23] << 24);
+    if (b[0] != 0xE9 || desc_magic != 0xABCD5432u ||
+        strncmp((const char *)b + 0x20 + 48, "deskclock", 32) != 0) {
+        return fail(req, "400 Bad Request", "NOT CLOCK FIRMWARE");
+    }
+    status("preparing");
     esp_ota_handle_t h;
     if (esp_ota_begin(part, total, &h) != ESP_OK) {
         return fail(req, "500 Internal Server Error", "ERASE FAILED");
     }
     status("writing");
-    static char buf[4096];
-    size_t got = 0;
-    int timeouts = 0;
+    if (esp_ota_write(h, buf, got) != ESP_OK) {
+        esp_ota_abort(h);
+        return fail(req, "500 Internal Server Error", "WRITE FAILED");
+    }
     while (got < total) {
         int r = httpd_req_recv(req, buf, total - got < sizeof(buf) ? total - got : sizeof(buf));
         if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 3) {

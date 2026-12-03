@@ -6,8 +6,6 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 
-static const char *TAG = "state";
-
 static app_state_t s_state;
 static SemaphoreHandle_t s_lock;
 

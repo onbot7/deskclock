@@ -254,6 +254,7 @@ fun DiagnosticsScreen(
                     KeyValueRow("Last restart", r.reason.ifEmpty { "-" })
                     KeyValueRow("Restarts / crashes", "${r.boots} / ${r.crashes}")
                     KeyValueRow("Lowest free RAM", "${r.heapMin / 1024} KB")
+                    CrashDumpRow(present = r.coredump, firmware = status?.fw.orEmpty())
                     r.hang?.let { h ->
                         KeyValueRow("Recovered from", "${h.reason} stall after ${h.uptimeS / 60} min")
                     }

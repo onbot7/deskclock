@@ -411,11 +411,12 @@ static void decode_png(FILE *f, int64_t t0)
     free(buf);
 }
 
-static void decode_jpeg(FILE *f, int64_t t0)
+#define JPEG_POOL 4096
+
+static void decode_jpeg_in(FILE *f, int64_t t0, uint8_t *pool)
 {
-    static uint8_t pool[4096];
     JDEC jd;
-    JRESULT rc = jd_prepare(&jd, infunc, pool, sizeof(pool), f);
+    JRESULT rc = jd_prepare(&jd, infunc, pool, JPEG_POOL, f);
     if (rc != JDR_OK) {
         ESP_LOGW(TAG, "jd_prepare %d", rc);
         return;
@@ -449,6 +450,18 @@ static void decode_jpeg(FILE *f, int64_t t0)
     }
     free(s_strip);
     s_strip = NULL;
+}
+
+/* TJPGD's 4 KB work pool lives only for the decode (it used to be static) */
+static void decode_jpeg(FILE *f, int64_t t0)
+{
+    uint8_t *pool = heap_caps_malloc(JPEG_POOL, MALLOC_CAP_8BIT);
+    if (!pool) {
+        ESP_LOGW(TAG, "no memory for the JPEG pool");
+        return;
+    }
+    decode_jpeg_in(f, t0, pool);
+    free(pool);
 }
 
 static void art_task(void *arg)

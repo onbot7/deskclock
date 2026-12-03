@@ -291,6 +291,7 @@ data class ResetInfo(
     val boots: Int = 0,
     val crashes: Int = 0,
     @SerialName("heap_min") val heapMin: Int = 0,
+    val coredump: Boolean = false,      // a crash dump is saved on the clock
     val hang: HangInfo? = null,
 )
 
@@ -321,8 +322,9 @@ data class ClockEvent(
         "hotspot_off" -> "setup hotspot closed"
         "offline_reboot" -> "restarted after 30 min offline"
         "wifi_rejoin" -> "rejoined Wi-Fi (router silent)"
-        "hang" -> "recovered from a freeze (" + listOf("", "screen", "network", "web server", "Wi-Fi")
-            .getOrElse(code) { "?" } + ")"
+        "hang" -> if (code == 5) "restarted: memory stayed too low"
+            else "recovered from a freeze (" + listOf("", "screen", "network", "web server", "Wi-Fi")
+                .getOrElse(code) { "?" } + ")"
         "low_heap" -> "memory low (${code * 64 / 1024} KB free)"
         "reboot_cmd" -> if (code == 2) "restarted to update" else "restarted from the app"
         else -> type

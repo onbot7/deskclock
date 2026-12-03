@@ -41,6 +41,9 @@
 #define WIFI_KICK_MISSES 3     /* 1 min: drop and rejoin the AP (again at 5 min) */
 #define WIFI_RESTART_MISSES 45 /* 15 min without the gateway: restart */
 #define MAGIC 0x48414E47u   /* "HANG" */
+#define LOW_HEAP_FREE (10 * 1024)   /* restart when internal heap stays below this */
+#define LOW_HEAP_BLOCK (4 * 1024)   /* ... or the largest free block does */
+#define LOW_HEAP_S 60               /* ... for this many seconds in a row */
 
 static RTC_NOINIT_ATTR hangwd_record_t s_rec;
 static hangwd_record_t s_last;
@@ -161,6 +164,15 @@ static void task(void *arg)
             low_logged = now;
             evlog_add(EV_LOW_HEAP, fr / 64);
         }
+        /* Safety net: short dips during a TLS download are normal, but a
+         * heap that stays starved (leak or fragmentation) ends in a failed
+         * allocation somewhere random. Restart cleanly instead, logged. */
+        static int low_s;
+        uint32_t largest = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        low_s = (fr < LOW_HEAP_FREE || largest < LOW_HEAP_BLOCK) ? low_s + 1 : 0;
+        if (!why && low_s >= LOW_HEAP_S) {
+            why = "heap";
+        }
         if (!why) {
             continue;
         }
@@ -177,9 +189,10 @@ static void task(void *arg)
                  why, (unsigned long)s_rec.ui_age_ms, (unsigned long)s_rec.net_age_ms,
                  (unsigned long)(http_age / 1000), (unsigned long)fr, (unsigned long)heap_min,
                  (unsigned long)s_rec.heap_largest);
-        evlog_add(EV_HANG, why[0] == 'u' ? 1 : why[0] == 'n' ? 2 : why[0] == 'h' ? 3 : 4);
+        evlog_add(EV_HANG, !strcmp(why, "ui") ? 1 : !strcmp(why, "net") ? 2 : !strcmp(why, "http") ? 3
+                           : !strcmp(why, "wifi") ? 4 : 5);
         evlog_flush();
-        if (strcmp(why, "wifi") == 0) {
+        if (strcmp(why, "wifi") == 0 || strcmp(why, "heap") == 0) {
             esp_restart();                  /* nothing to debug in a dump */
         }
         abort();

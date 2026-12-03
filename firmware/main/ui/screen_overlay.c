@@ -369,17 +369,19 @@ void overlay_show_pair(overlay_t *o, const app_state_t *st)
         lv_obj_set_style_text_letter_space(k, 2, 0);
         o->p_ip = label(o->pair, 140, 91, 92, &small_14, C_TEXT, LV_TEXT_ALIGN_LEFT);
         o->p_port = label(o->pair, 140, 109, 92, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
-        k = label(o->pair, 140, 138, 88, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        /* the clock's name on the network, an alternative to the IP */
+        o->p_host = label(o->pair, 140, 123, 96, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
+        lv_label_set_long_mode(o->p_host, LV_LABEL_LONG_DOT);
+        k = label(o->pair, 140, 146, 88, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
         lv_label_set_text(k, "STATUS");
         lv_obj_set_style_text_letter_space(k, 2, 0);
-        o->p_state = label(o->pair, 140, 153, 92, &small_14, C_TEXT, LV_TEXT_ALIGN_LEFT);
+        o->p_state = label(o->pair, 140, 161, 92, &small_14, C_TEXT, LV_TEXT_ALIGN_LEFT);
         lv_label_set_long_mode(o->p_state, LV_LABEL_LONG_WRAP);
         k = label(o->pair, 12, 204, 120, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
         lv_label_set_text(k, "TOKEN");
         lv_obj_set_style_text_letter_space(k, 2, 0);
         o->p_tok = label(o->pair, 12, 219, SCREEN_W - 24, &body_18, C_TEXT, LV_TEXT_ALIGN_LEFT);
         lv_obj_set_style_text_letter_space(o->p_tok, 1, 0);
-        o->p_host = label(o->pair, 12, 270, SCREEN_W - 24, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
         k = label(o->pair, 12, 298, SCREEN_W - 24, &tiny_12, C_MUTED, LV_TEXT_ALIGN_LEFT);
         lv_label_set_text(k, "tap the pad to close");
     }
@@ -411,6 +413,6 @@ void overlay_show_pair(overlay_t *o, const app_state_t *st)
     }
     tok[n] = '\0';
     lv_label_set_text(o->p_tok, tok);
-    ui_label_fmt(o->p_host, "or %s.local", g_cfg.hostname);
+    ui_label_fmt(o->p_host, "%s.local", g_cfg.hostname);
     show_only(o, o->pair);
 }

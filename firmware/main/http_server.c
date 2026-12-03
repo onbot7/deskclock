@@ -1205,6 +1205,9 @@ static esp_err_t h_wallpaper_post(httpd_req_t *req)
     uint32_t want_crc = has_crc ? (uint32_t)strtoul(crc_hex, NULL, 16) : 0;
 
     if (!wallpaper_upload(req, slot, name, raw, has_crc, want_crc)) {
+        if (wallpaper_last_upload_busy()) {
+            return send_busy(req);
+        }
         return send_error(req, "400 Bad Request", "image decode or flash write failed");
     }
     cJSON *out = cJSON_CreateObject();

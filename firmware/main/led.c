@@ -184,12 +184,6 @@ static float frac(float x)
     return x - floorf(x);
 }
 
-static float triangle(float x)
-{
-    float p = frac(x);
-    return p < 0.5f ? p * 2.0f : 2.0f - p * 2.0f;
-}
-
 static float hash1(int n)
 {
     uint32_t x = (uint32_t)n * 2654435761u;

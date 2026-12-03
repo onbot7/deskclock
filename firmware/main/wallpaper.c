@@ -1,3 +1,5 @@
+#include "esp_heap_caps.h"
+#include <stdlib.h>
 #include "wallpaper.h"
 
 #include <stdio.h>
@@ -18,6 +20,9 @@ static const char *TAG = "wallpaper";
 #define WALL_SLOT_BASE 0x1000
 #define WALL_ENTRY_SIZE 64
 #define WALL_FMT_RGB565 1
+#define WALL_POOL 4096
+
+static bool s_last_upload_busy;     /* last upload refused: no RAM for its buffers */
 
 typedef struct {
     uint16_t w, h, fmt;
@@ -254,6 +259,16 @@ bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
     if (!s_ctx.part || slot < 0 || slot >= WALLPAPER_SLOTS) {
         return false;
     }
+    /* Work buffers (12 KB) live only for the upload: header sector, TJPGD
+     * pool / flash write pool, preview chunk. Too big for the 8 KB HTTP
+     * stack, and keeping them static cost 12 KB of RAM forever. */
+    uint8_t *work = heap_caps_malloc(WALL_HDR_SECTOR + WALL_POOL + WALL_POOL,
+                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!work) {
+        s_last_upload_busy = true;
+        return false;
+    }
+    s_last_upload_busy = false;
     s_ctx.uploading = true;
     /* Hide the old image before its mapping goes away. */
     for (int i = 0; i < WALLPAPER_SLOTS; i++) {
@@ -263,13 +278,12 @@ bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
 
     bool ok = false;
     bool unmapped = false;
-    /* HTTP task stack is 8 KB: large decode/work buffers must be static. */
-    static uint8_t header[WALL_HDR_SECTOR];
-    static uint8_t pool[4096];
-    static uint8_t preview[4096];
+    uint8_t *header = work;
+    uint8_t *pool = work + WALL_HDR_SECTOR;
+    uint8_t *preview = pool + WALL_POOL;
     size_t preview_len = 0;
 
-    if (esp_partition_read(s_ctx.part, 0, header, sizeof(header)) != ESP_OK) {
+    if (esp_partition_read(s_ctx.part, 0, header, WALL_HDR_SECTOR) != ESP_OK) {
         ESP_LOGE(TAG, "header read failed");
         goto out;
     }
@@ -333,7 +347,7 @@ bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
         uint32_t off = 0;
         while (off < WALLPAPER_PIXEL_SIZE) {
             size_t want = WALLPAPER_PIXEL_SIZE - off;
-            if (want > sizeof(pool)) want = sizeof(pool);
+            if (want > WALL_POOL) want = WALL_POOL;
             size_t have = 0;
             while (have < want) {
                 r = recv_bounded(req, (char *)pool + have, want - have);
@@ -363,7 +377,7 @@ bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
     s_ctx.upload_slot = slot;
     s_upload_crc = 0;
     JDEC jd;
-    JRESULT rc = jd_prepare(&jd, upload_input, pool, sizeof(pool), &src);
+    JRESULT rc = jd_prepare(&jd, upload_input, pool, WALL_POOL, &src);
     if (rc != JDR_OK || src.error) {
         ESP_LOGW(TAG, "jd_prepare %d", rc);
         fclose(sf);
@@ -387,10 +401,10 @@ bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
 verify:
     /* CRC in linear flash order (TJPGD emits MCU blocks out of line order). */
     s_upload_crc = 0;
-    for (uint32_t off = 0; off < WALLPAPER_PIXEL_SIZE; off += sizeof(header)) {
+    for (uint32_t off = 0; off < WALLPAPER_PIXEL_SIZE; off += WALL_HDR_SECTOR) {
         uint32_t chunk = WALLPAPER_PIXEL_SIZE - off;
-        if (chunk > sizeof(header)) {
-            chunk = sizeof(header);
+        if (chunk > WALL_HDR_SECTOR) {
+            chunk = WALL_HDR_SECTOR;
         }
         if (esp_partition_read(s_ctx.part, base + off, header, chunk) != ESP_OK) {
             ESP_LOGE(TAG, "pixel readback failed");
@@ -406,7 +420,7 @@ verify:
     }
 
     /* Publish the slot only after the pixels and their CRC are on flash. */
-    if (esp_partition_read(s_ctx.part, 0, header, sizeof(header)) != ESP_OK) {
+    if (esp_partition_read(s_ctx.part, 0, header, WALL_HDR_SECTOR) != ESP_OK) {
         ESP_LOGE(TAG, "header re-read failed");
         goto out;
     }
@@ -415,7 +429,7 @@ verify:
         /* blank partition (a new clock): start the v2 header that
          * tools/wallpaper.py would have written, all slots empty, or the
          * upload vanishes on the next boot */
-        memset(header, 0xFF, sizeof(header));
+        memset(header, 0xFF, WALL_HDR_SECTOR);
         memcpy(header, "WALL", 4);
         wr16(header + 4, 2);
         wr16(header + 6, WALLPAPER_SLOTS);
@@ -440,7 +454,7 @@ verify:
     memset(e + 20, 0, 44);
     snprintf((char *)e + 20, 44, "%s", name ? name : "Photo");
     if (esp_partition_erase_range(s_ctx.part, 0, WALL_HDR_SECTOR) != ESP_OK ||
-        esp_partition_write(s_ctx.part, 0, header, sizeof(header)) != ESP_OK) {
+        esp_partition_write(s_ctx.part, 0, header, WALL_HDR_SECTOR) != ESP_OK) {
         ESP_LOGE(TAG, "header update failed");
         goto out;
     }
@@ -459,5 +473,11 @@ out:
     }
     s_ctx.uploading = false;
     s_ctx.generation++;
+    free(work);
     return ok;
+}
+
+bool wallpaper_last_upload_busy(void)
+{
+    return s_last_upload_busy;
 }

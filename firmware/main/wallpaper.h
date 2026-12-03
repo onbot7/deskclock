@@ -37,3 +37,6 @@ bool wallpaper_uploading(void);
  * then updates the header and remaps. Returns true on success. */
 bool wallpaper_upload(httpd_req_t *req, int slot, const char *name,
                       bool raw, bool has_crc, uint32_t want_crc);
+
+/* true when the last wallpaper_upload() failed only for lack of RAM (retry) */
+bool wallpaper_last_upload_busy(void);

@@ -105,7 +105,15 @@ static void net_task(void *arg)
         if (st.media.playing && strcmp(st.media.source, "APP") == 0 &&
             st.media.pos_ts_us > 0) {
             int64_t age = now - st.media.pos_ts_us;
-            if (age > (int64_t)g_cfg.app_presence_timeout_s * 1000000) {
+            /* The phone reports a pause the moment it happens, so a missing
+             * heartbeat usually means Wi-Fi or Android throttling, not a
+             * pause: keep "playing" until the song should have ended
+             * (+10 s), and at most 5 minutes. */
+            int64_t pos_ms = (int64_t)st.media.position_ms + (int64_t)((age / 1000) * st.media.rate);
+            bool past_end = st.media.duration_ms > 0 && pos_ms > (int64_t)st.media.duration_ms + 10000;
+            bool too_long = age > 300LL * 1000000;
+            if (age > (int64_t)g_cfg.app_presence_timeout_s * 1000000 &&
+                (past_end || too_long || st.media.duration_ms == 0)) {
                 media_info_t m = st.media;
                 m.playing = false;
                 app_state_set_media(&m);

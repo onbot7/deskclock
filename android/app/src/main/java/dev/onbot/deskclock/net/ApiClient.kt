@@ -313,6 +313,21 @@ class ApiClient {
         exec(req)
     }
 
+    /** The clock's saved crash dump (ELF core, decode with the matching
+     *  firmware ELF), or null when there is none. */
+    suspend fun coredump(endpoint: Endpoint): ByteArray? = withContext(Dispatchers.IO) {
+        val req = auth(endpoint, "/coredump").get().build()
+        client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+            if (r.code == 404) return@withContext null
+            if (!r.isSuccessful) throw ApiException(r.code, r.message)
+            r.body?.bytes()
+        }
+    }
+
+    suspend fun clearCoredump(endpoint: Endpoint) {
+        exec(auth(endpoint, "/cmd").post("{\"coredump_erase\":true}".toRequestBody(jsonMedia)).build())
+    }
+
     /** New API token: the old one stops working at once; returns the new one. */
     suspend fun rotateToken(endpoint: Endpoint): String {
         val req = auth(endpoint, "/cmd").post("{\"rotate_token\":true}".toRequestBody(jsonMedia)).build()

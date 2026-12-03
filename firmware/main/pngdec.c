@@ -286,12 +286,14 @@ pngdec_err_t pngdec_decode(FILE *f, uint16_t *out, int max_dim, size_t max_raw,
         return PNGDEC_ERR_FORMAT;
     }
 
-    /* One decode at a time (art task only). Keeping the ~12 KB tinfl context
-     * static leaves the fragmented heap free for the raw scanline buffer;
-     * two ~12 KB live allocations no longer have to be contiguous. */
-    static ctx_t s_ctx;
-    ctx_t *c = &s_ctx;
-    memset(c, 0, sizeof(*c));
+    /* The ~12 KB tinfl context lives only for this decode. It used to be
+     * static, which cost 12 KB of RAM forever for an occasional 64 px
+     * Last.fm cover; if the heap can't spare it now the cover simply comes
+     * on the next try. */
+    ctx_t *c = calloc(1, sizeof(*c));
+    if (!c) {
+        return PNGDEC_ERR_NOMEM;
+    }
     for (int i = 0; i < 256; i++) {
         c->pal[i][3] = 255;
     }
@@ -446,6 +448,7 @@ pngdec_err_t pngdec_decode(FILE *f, uint16_t *out, int max_dim, size_t max_raw,
         err = emit(c, raw, out, info);
     }
     free(raw);
+    free(c);
     if (err != PNGDEC_OK) {
         info->out_w = info->out_h = 0;
     }
