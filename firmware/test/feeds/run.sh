@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 FEEDS="$HERE/../../main/feeds"
-CJSON="${IDF_PATH:-/home/onbot/esp/esp-idf}/components/json/cJSON"
+CJSON="${IDF_PATH:-$HOME/esp/esp-idf}/components/json/cJSON"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 for t in "$HERE"/test_*.c; do
