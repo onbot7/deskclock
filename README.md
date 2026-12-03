@@ -45,6 +45,8 @@ Later updates come from the app: **Settings > Firmware > Check for update**.
 
 Android, Kotlin and Jetpack Compose, in the same Metro style. It sends now playing, album art and lyrics, forwards the notifications you allow, uploads wallpapers, and controls the slides, the ring, cards and the focus timer. Wallpapers and text are prepared on the phone so the clock only has to copy pixels.
 
+![The Android app](docs/screens/app-all.png)
+
 ## Build from source
 
 Firmware needs ESP-IDF 5.5.6 with one small patch:
@@ -81,4 +83,4 @@ The optional tempo lookup (`cloud/tempo`) is a small function you deploy yoursel
 
 ## License
 
-MIT. Selawik font by Microsoft under the SIL Open Font License. Weather from Open-Meteo, earthquakes from USGS.
+MIT. Selawik font by Microsoft under the SIL Open Font License. Weather from Open-Meteo, earthquakes from USGS and EMSC.
