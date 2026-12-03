@@ -1,0 +1,59 @@
+menu "Desk Clock"
+
+    config DESKCLOCK_BL_GPIO
+        int "Backlight PWM GPIO (-1 = backlight hard-wired to 3.3 V)"
+        default 27
+        range -1 39
+        help
+            The module's LED pin drives an S8050 through 1 kOhm (MSP2807
+            schematic), so a GPIO can PWM it directly. Harmless while the
+            pin is still wired to 3.3 V.
+
+    config DESKCLOCK_WIFI_SSID
+        string "Wi-Fi SSID (seeded to NVS on first boot)"
+        default ""
+
+    config DESKCLOCK_WIFI_PASSWORD
+        string "Wi-Fi password (seeded to NVS on first boot)"
+        default ""
+
+    config DESKCLOCK_HOSTNAME
+        string "mDNS hostname (without .local)"
+        default "deskclock"
+
+    config DESKCLOCK_API_PORT
+        int "HTTP API port"
+        default 8266
+        range 1 65535
+
+    config DESKCLOCK_API_TOKEN
+        string "Fixed API token (empty = generate random at first boot)"
+        default ""
+
+    config DESKCLOCK_HOME_LAT
+        string "Home latitude"
+        default "40.71"
+
+    config DESKCLOCK_HOME_LON
+        string "Home longitude"
+        default "-74.01"
+
+    config DESKCLOCK_LASTFM_USER
+        string "Last.fm username (fallback source)"
+        default ""
+
+    config DESKCLOCK_LASTFM_KEY
+        string "Last.fm API key (empty disables fallback)"
+        default ""
+
+    config DESKCLOCK_QEMU
+        bool "Build for the QEMU emulator"
+        default n
+        help
+            Swaps the hardware-specific parts for QEMU equivalents: the QEMU
+            virtual RGB panel instead of the ILI9341 over SPI, the emulated
+            OpenCores Ethernet controller instead of Wi-Fi, and no-op LED ring
+            and touch pad (neither peripheral exists in QEMU). Everything else
+            - LVGL UI, HTTP API, LittleFS, weather, USGS - runs unchanged.
+
+endmenu

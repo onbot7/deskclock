@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sideloaded LAN app. Cleartext is deliberate: the device is an ESP32 with no
+  TLS, and mDNS is unreliable on some OEMs, so the manual-IP fallback needs to
+  reach arbitrary addresses. Do not ship this to a store as-is.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

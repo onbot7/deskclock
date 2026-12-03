@@ -1,0 +1,9 @@
+# ESP-IDF build output
+build/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+managed_components/
+
+# OTA signing keys — never commit the private key
+keys/*.pem

@@ -1,0 +1,42 @@
+# --- secrets & personal ---------------------------------------------------
+firmware/sdkconfig.secrets
+firmware/keys/
+*.pem
+android/local.properties
+android/keystore*
+*.jks
+
+# --- generated --------------------------------------------------------------
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/sdkconfig.qemu
+firmware/sdkconfig.qemu.old
+firmware/build*/
+firmware/managed_components/
+firmware/wall.bin
+**/build/
+.gradle/
+.kotlin/
+desktop/.tools/
+.idea/
+*.iml
+__pycache__/
+*.pyc
+.DS_Store
+
+# --- large / private local files ------------------------------------------
+deskclock{OPUS}/
+*.7z
+*.tar.gz
+app_screenshots/
+tools/mock_art.jpg
+tools/wled/*.bin
+
+# --- updater app (generated) ---
+firmware/updater/sdkconfig
+firmware/updater/sdkconfig.old
+firmware/updater/managed_components/
+dist/
+firmware/*.log
+firmware/updater/*.log
+firmware/updater/build*/

@@ -1,0 +1,7 @@
+{
+  "name": "deskclock-tempo",
+  "private": true,
+  "description": "Track tempo lookup for the desk clock's song LED effect",
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}

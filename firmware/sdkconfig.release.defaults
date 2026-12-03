@@ -1,0 +1,5 @@
+# Release builds (tools/release.sh), layered on sdkconfig.defaults. No
+# secrets: Wi-Fi comes from Setup Mode, the API token is made on the clock,
+# the home location from the app. Quieter logs.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
