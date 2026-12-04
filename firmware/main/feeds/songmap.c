@@ -1,5 +1,6 @@
 #include "songmap.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -94,4 +95,20 @@ int songmap_section_at(const songmap_t *m, uint32_t pos_ms)
 int songmap_line_at(const songmap_t *m, uint32_t pos_ms)
 {
     return last_le(m->line_ms, m->nlines, pos_ms);
+}
+
+bool songmap_beat(float bpm, int64_t phase_ms, int64_t pos_ms, uint32_t *since_ms, uint32_t *period_ms,
+                  int32_t *index)
+{
+    if (!(bpm > 0.0f)) {
+        return false;
+    }
+    double period = 60000.0 / (double)bpm;
+    double x = (double)(pos_ms - phase_ms) / period;
+    double k = floor(x);
+    double since = (x - k) * period;
+    *index = (int32_t)k;
+    *since_ms = since < 0.0 ? 0 : (uint32_t)since;
+    *period_ms = (uint32_t)(period + 0.5);
+    return true;
 }

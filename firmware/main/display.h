@@ -12,6 +12,11 @@ void display_apply_tuning(int vrh, int vcomh, int vcoml, int voff);
 /* Panel scan rate (ILI9341 FRMCTR1 0xB1), 70..119 Hz, live. */
 void display_set_refresh(int hz);
 
+/* Rebuild the software picture pipeline (picture.c) from g_cfg.lcd_exposure,
+ * lcd_contrast, lcd_gamma, lcd_highlights, lcd_shadows, lcd_warmth, lcd_tint,
+ * lcd_vibrance, lcd_sat and lcd_sharpen, and redraw the screen. Live. */
+void display_set_picture(void);
+
 #include <stdint.h>
 typedef struct {
     uint32_t frames;        /* frames rendered since boot */

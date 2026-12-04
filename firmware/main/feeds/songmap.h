@@ -25,3 +25,11 @@ typedef struct {
 bool songmap_parse(const char *body, songmap_t *out);
 int songmap_section_at(const songmap_t *m, uint32_t pos_ms);   /* -1 before the first */
 int songmap_line_at(const songmap_t *m, uint32_t pos_ms);      /* -1 before the first */
+
+/* Beat grid: beats at phase_ms + k * 60000 / bpm for every integer k (also
+ * before phase_ms). At pos_ms: ms since the last beat, the rounded period and
+ * the beat's index k (negative before the phase). False if bpm <= 0. The
+ * phase uses the exact period: a whole-ms one drifts a beat off within
+ * minutes (123 BPM = 487.8 ms). */
+bool songmap_beat(float bpm, int64_t phase_ms, int64_t pos_ms, uint32_t *since_ms, uint32_t *period_ms,
+                  int32_t *index);

@@ -273,8 +273,8 @@ fun SettingsScreen(
             var url by remember(saved) { mutableStateOf(saved) }
             Text("Tempo server", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = "Optional. With your own tempo server (cloud/tempo in the repo) the ring's song effect " +
-                    "pulses on the real beat. Only the artist and title of what's playing are sent to it.",
+                text = "The ring's song effect gets each song's real tempo from the Desk Clock tempo service. " +
+                    "Only the artist and title of what's playing are sent. Put your own server here, or clear it to turn tempo off.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted,
             )

@@ -85,17 +85,23 @@ fun SlidesScreen(
 
     fun apply() {
         val ep = endpoint ?: return
-        val base = stored ?: DeviceConfig()
-        val cfg = base.copy(
-            slideOrder = order,
-            slideEnabled = enabled.sorted(),
-            slideDwellS = dwell.mapKeys { (k, _) -> k.toString() },
-        )
+        val newOrder = order
+        val newEnabled = enabled.sorted()
+        val newDwell = dwell.mapKeys { (k, _) -> k.toString() }
         scope.launch {
             saving = true
-            runCatching { Api.putConfig(ep, cfg) }
+            // only the rotation keys: a stale cached config must not undo others
+            runCatching {
+                Api.patchConfig(ep, mapOf(
+                    "slide_order" to newOrder,
+                    "slide_enabled" to newEnabled,
+                    "slide_dwell_s" to newDwell,
+                ))
+            }
                 .onSuccess {
-                    BridgeState.config.value = cfg
+                    BridgeState.config.value = (BridgeState.config.value ?: DeviceConfig()).copy(
+                        slideOrder = newOrder, slideEnabled = newEnabled, slideDwellS = newDwell,
+                    )
                     snackbar("Rotation saved")
                 }
                 .onFailure { snackbar("Failed: ${it.message}") }

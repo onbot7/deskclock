@@ -257,9 +257,14 @@ void overlay_show_alert(overlay_t *o, const app_state_t *st)
     static const char *const dir8[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
     char age[32], meta[96];
     quake_age_text(age, sizeof(age), q->age_s);
-    snprintf(meta, sizeof(meta), "%d km %s \xC2\xB7 %.0f km deep\n%s",
-             ui_quake_km(q), dir8[(int)((ui_quake_bearing(q) + 22.5) / 45.0) % 8],
-             (double)q->depth_km, age);
+    if (ui_quake_km(q) > 500) {
+        /* privacy: no distance/bearing for far quakes (see screen_quake.c) */
+        snprintf(meta, sizeof(meta), "%.0f km deep\n%s", (double)q->depth_km, age);
+    } else {
+        snprintf(meta, sizeof(meta), "%d km %s \xC2\xB7 %.0f km deep\n%s",
+                 ui_quake_km(q), dir8[(int)((ui_quake_bearing(q) + 22.5) / 45.0) % 8],
+                 (double)q->depth_km, age);
+    }
     lv_label_set_text(o->a_kick, ui_quake_km(q) <= 500 ? "NEARBY EARTHQUAKE" : "MAGNITUDE");
     lv_label_set_text(o->a_meta, meta);
     show_only(o, o->alert);

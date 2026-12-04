@@ -48,15 +48,32 @@ void feeds_text_clear_all(void);              /* new track: drop old lines */
  * and the caller now owns it. */
 bool feeds_text_take(int slot, uint8_t **body, size_t *len);
 
-/* Song map for the "song" LED effect (POST /media/map, feeds/songmap.h).
- * Cleared on every track change. */
+/* Song map for the "song" LED effect (POST /media/map) and the live sync
+ * (POST /media/sync). Both are cleared on every track change. */
 bool feeds_song_set(const char *body);
 void feeds_song_clear(void);
-/* At playback position pos_ms: current and previous section key, ms since
- * the section began and since the last lyric line (UINT32_MAX if none).
- * False when there is no map for this track. */
-bool feeds_song_sample(uint32_t pos_ms, int *key, int *prev_key, uint32_t *since_sec, uint32_t *since_line,
-                       uint32_t *since_beat, uint32_t *beat_ms);
+
+/* Live sync from the app. NULL = leave as is. offset_ms (-10000..10000) is
+ * added to the playback position for every song lookup (positive: the ring
+ * runs earlier). bpm > 0 with phase_ms (a beat's song time) replaces the
+ * map's beat grid (tap tempo); bpm 0 drops the tap tempo (and its phase,
+ * unless one is given) and the map's grid is used again. */
+void feeds_song_sync(const int32_t *offset_ms, const float *bpm, const int64_t *phase_ms);
+
+/* For /status: whether a map is loaded, its size, the tempo in use (tap or
+ * map, 0 = none) and the sync offset. */
+bool feeds_song_info(int *sections, int *lines, float *bpm, int32_t *offset_ms);
+
+typedef struct {
+    bool map;                       /* sections/lines valid */
+    int key, prev_key;              /* current and previous section key */
+    uint32_t since_sec, since_line; /* ms since the section / lyric line began, UINT32_MAX if none */
+    uint32_t since_beat, beat_ms;   /* beat grid; beat_ms 0 = no tempo known */
+    int32_t beat_n;                 /* the beat's index on the grid */
+} song_sample_t;
+
+/* At playback position pos_ms (before the sync offset, which this adds). */
+void feeds_song_sample(uint32_t pos_ms, song_sample_t *out);
 
 /* Every few seconds from the net task once the time is known. */
 void feeds_tick(void);

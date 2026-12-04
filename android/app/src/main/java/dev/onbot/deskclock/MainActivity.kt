@@ -206,14 +206,15 @@ private fun MainScaffold(
                             val m = Modifier.fillMaxSize()
                             when (Tab.entries[page]) {
                                 Tab.STATUS -> StatusScreen(modifier = m, snackbar = notify,
-                                    onOpenDiagnostics = { overlay = Overlay.DIAGNOSTICS })
+                                    onOpenDiagnostics = { overlay = Overlay.DIAGNOSTICS },
+                                    onOpenLed = { scope.launch { pager.animateScrollToPage(Tab.LED.ordinal) } })
                                 Tab.WEATHER -> dev.onbot.deskclock.ui.WeatherScreen(modifier = m)
                                 Tab.CARDS -> dev.onbot.deskclock.ui.CardsScreen(modifier = m, snackbar = notify)
                                 Tab.FOCUS -> dev.onbot.deskclock.ui.FocusScreen(modifier = m, snackbar = notify)
                                 Tab.NOTIFS -> NotificationsScreen(settings = settings, modifier = m, snackbar = notify)
                                 Tab.SLIDES -> SlidesScreen(modifier = m, snackbar = notify)
                                 Tab.WALLPAPER -> WallpaperScreen(modifier = m, snackbar = notify)
-                                Tab.LED -> LedScreen(modifier = m, snackbar = notify)
+                                Tab.LED -> LedScreen(modifier = m, snackbar = notify, visible = pager.currentPage == page)
                             }
                         }
                     }

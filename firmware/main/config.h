@@ -43,6 +43,7 @@ typedef struct {
 
     char quiet_start[6];
     char quiet_end[6];
+    bool quiet_enabled;     /* false: quiet hours never apply */
 
     int   near_radius_km;
     float near_min_mag;
@@ -84,6 +85,13 @@ typedef struct {
     bool pair_offered;     /* the automatic Pair Mode after setup was shown once */            /* an app has used the token: stop offering the pairing code */
     /* Backlight % (needs LED pin on CONFIG_DESKCLOCK_BL_GPIO); night = quiet hours. */
     int bl_day, bl_night;
+    /* Software colour saturation %, 0..200 (100 = untouched); live */
+    int lcd_sat;
+    /* Software picture pipeline (display.c / picture.c), all live; defaults
+     * are "no change": exposure, contrast, highlights, shadows, warmth, tint,
+     * vibrance -100..100 (0); gamma 50..200 (100 = 1.00); sharpen 0..100 (0) */
+    int lcd_exposure, lcd_contrast, lcd_gamma, lcd_highlights, lcd_shadows;
+    int lcd_warmth, lcd_tint, lcd_vibrance, lcd_sharpen;
 } app_config_t;
 
 extern app_config_t g_cfg;
@@ -92,6 +100,9 @@ void config_init(void);
 void config_save(void);
 /* New random API token (saved). Every paired phone has to pair again. */
 void config_new_token(void);
+/* The first-boot LED settings (mode, palette, speed, intensity, colour,
+ * current cap) into c; the caller saves. */
+void config_led_defaults(app_config_t *c);
 
 void config_to_json(cJSON *root);
 /* Returns true on success. On failure err is filled and g_cfg is untouched. */

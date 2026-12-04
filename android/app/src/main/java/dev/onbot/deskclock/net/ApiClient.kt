@@ -78,6 +78,12 @@ class ApiClient {
         return json.decodeFromString(LedEffects.serializer(), exec(req))
     }
 
+    /** What the ring shows right now (firmware 2.1.4+). */
+    suspend fun ledState(endpoint: Endpoint): dev.onbot.deskclock.data.LedState {
+        val req = auth(endpoint, "/led/state").get().build()
+        return json.decodeFromString(dev.onbot.deskclock.data.LedState.serializer(), exec(req))
+    }
+
     suspend fun wallpaper(endpoint: Endpoint): WallpaperState {
         val req = auth(endpoint, "/wallpaper").get().build()
         return json.decodeFromString(WallpaperState.serializer(), exec(req))
@@ -141,15 +147,7 @@ class ApiClient {
 
     /** Sends only the given keys (the firmware applies partial /config). */
     suspend fun patchConfig(endpoint: Endpoint, fields: Map<String, Any>) {
-        val body = buildString {
-            append('{')
-            fields.entries.forEachIndexed { i, (k, v) ->
-                if (i > 0) append(',')
-                append('"').append(k).append("\":")
-                if (v is String) append(kotlinx.serialization.json.JsonPrimitive(v).toString()) else append(v.toString())
-            }
-            append('}')
-        }
+        val body = configPatchBody(fields)
         val req = auth(endpoint, "/config").post(body.toRequestBody(jsonMedia)).build()
         exec(req)
     }
@@ -170,6 +168,14 @@ class ApiClient {
     /** Colour picker, live: the clock shows it at once without saving. */
     suspend fun ledPreview(endpoint: Endpoint, hex: String) {
         val req = auth(endpoint, "/cmd").post("{\"led_preview\":\"$hex\"}".toRequestBody(jsonMedia)).build()
+        exec(req)
+    }
+
+    /** Live sync for the song effect: only the given keys are sent. The
+     *  clock clears it on a track change. */
+    suspend fun mediaSync(endpoint: Endpoint, offsetMs: Int? = null, bpm: Double? = null, phaseMs: Long? = null) {
+        val req = auth(endpoint, "/media/sync")
+            .post(mediaSyncBody(offsetMs, bpm, phaseMs).toRequestBody(jsonMedia)).build()
         exec(req)
     }
 
@@ -400,3 +406,29 @@ class ApiClient {
 
 /** Single shared client: one connection pool, one thread pool. */
 val Api = ApiClient()
+
+/** POST /media/sync body: offset clamped to -10000..10000, bpm 0 or 40..240. */
+fun mediaSyncBody(offsetMs: Int?, bpm: Double?, phaseMs: Long?): String {
+    val m = LinkedHashMap<String, Any>()
+    offsetMs?.let { m["offset_ms"] = it.coerceIn(-10_000, 10_000) }
+    bpm?.let { m["bpm"] = if (it < 40.0 || it > 240.0) 0 else Math.round(it * 10) / 10.0 }
+    phaseMs?.let { m["phase_ms"] = it }
+    return configPatchBody(m)
+}
+
+/** JSON body for a partial /config: strings, numbers, booleans, lists and
+ *  maps (nested) become their JSON form. */
+fun configPatchBody(fields: Map<String, Any>): String =
+    kotlinx.serialization.json.JsonObject(fields.mapValues { (_, v) -> toJson(v) }).toString()
+
+private fun toJson(v: Any?): kotlinx.serialization.json.JsonElement = when (v) {
+    null -> kotlinx.serialization.json.JsonNull
+    is kotlinx.serialization.json.JsonElement -> v
+    is String -> kotlinx.serialization.json.JsonPrimitive(v)
+    is Boolean -> kotlinx.serialization.json.JsonPrimitive(v)
+    is Number -> kotlinx.serialization.json.JsonPrimitive(v)
+    is Map<*, *> -> kotlinx.serialization.json.JsonObject(v.entries.associate { (k, x) -> k.toString() to toJson(x) })
+    is Iterable<*> -> kotlinx.serialization.json.JsonArray(v.map { toJson(it) })
+    is Array<*> -> kotlinx.serialization.json.JsonArray(v.map { toJson(it) })
+    else -> kotlinx.serialization.json.JsonPrimitive(v.toString())
+}

@@ -15,6 +15,7 @@
 #include "display.h"
 #include <stddef.h>
 #include "wallpaper.h"
+#include "time_sync.h"
 
 static const char *TAG = "config";
 static const char *NVS_NS = "cfg";
@@ -61,6 +62,16 @@ static void make_token(char *out, size_t len)
              (unsigned long)r[2], (unsigned long)r[3]);
 }
 
+void config_led_defaults(app_config_t *c)
+{
+    snprintf(c->led_mode, sizeof(c->led_mode), "rainbow");
+    snprintf(c->led_palette, sizeof(c->led_palette), "default");
+    c->led_speed = 128;
+    c->led_intensity = 128;
+    c->led_color = 0x1BA1E2;
+    c->led_max_ma = 250;
+}
+
 static void set_defaults(void)
 {
     memset(&g_cfg, 0, sizeof(g_cfg));
@@ -105,6 +116,9 @@ static void set_defaults(void)
     g_cfg.lcd_voff = 0x06;
     g_cfg.bl_day = 100;
     g_cfg.bl_night = 25;
+    g_cfg.lcd_sat = 100;
+    g_cfg.lcd_gamma = 100;  /* the other picture settings default to 0 */
+    g_cfg.quiet_enabled = true;
 
     for (int i = 0; i < 12; i++) {
         g_cfg.slide_order[i] = i + 1;
@@ -114,12 +128,7 @@ static void set_defaults(void)
         g_cfg.slide_dwell_s[i] = i == 0 ? 15 : (i == 1 ? 6 : 5);
     }
 
-    snprintf(g_cfg.led_mode, sizeof(g_cfg.led_mode), "rainbow");
-    snprintf(g_cfg.led_palette, sizeof(g_cfg.led_palette), "default");
-    g_cfg.led_speed = 128;
-    g_cfg.led_intensity = 128;
-    g_cfg.led_color = 0x1BA1E2;
-    g_cfg.led_max_ma = 250;
+    config_led_defaults(&g_cfg);
 
     snprintf(g_cfg.quiet_start, sizeof(g_cfg.quiet_start), "23:00");
     snprintf(g_cfg.quiet_end, sizeof(g_cfg.quiet_end), "07:00");
@@ -294,6 +303,31 @@ static void load_config(void)
     load_i32(h, "lcd_voff", &g_cfg.lcd_voff);
     load_i32(h, "bl_day", &g_cfg.bl_day);
     load_i32(h, "bl_night", &g_cfg.bl_night);
+    load_i32(h, "lcd_sat", &g_cfg.lcd_sat);
+    if (g_cfg.lcd_sat < 0 || g_cfg.lcd_sat > 200) g_cfg.lcd_sat = 100;
+    {
+        /* picture pipeline; NVS keys are the config names (<= 15 chars) */
+        static const struct { const char *key; size_t off; int lo, hi, def; } pic[] = {
+            { "lcd_exposure",   offsetof(app_config_t, lcd_exposure),   -100, 100, 0 },
+            { "lcd_contrast",   offsetof(app_config_t, lcd_contrast),   -100, 100, 0 },
+            { "lcd_gamma",      offsetof(app_config_t, lcd_gamma),        50, 200, 100 },
+            { "lcd_highlights", offsetof(app_config_t, lcd_highlights), -100, 100, 0 },
+            { "lcd_shadows",    offsetof(app_config_t, lcd_shadows),    -100, 100, 0 },
+            { "lcd_warmth",     offsetof(app_config_t, lcd_warmth),     -100, 100, 0 },
+            { "lcd_tint",       offsetof(app_config_t, lcd_tint),       -100, 100, 0 },
+            { "lcd_vibrance",   offsetof(app_config_t, lcd_vibrance),   -100, 100, 0 },
+            { "lcd_sharpen",    offsetof(app_config_t, lcd_sharpen),       0, 100, 0 },
+        };
+        for (size_t k = 0; k < sizeof(pic) / sizeof(pic[0]); k++) {
+            int *v = (int *)((char *)&g_cfg + pic[k].off);
+            load_i32(h, pic[k].key, v);
+            if (*v < pic[k].lo || *v > pic[k].hi) *v = pic[k].def;
+        }
+    }
+    {
+        int32_t qo = 1;
+        if (nvs_get_i32(h, "quiet_on", &qo) == ESP_OK) g_cfg.quiet_enabled = qo != 0;
+    }
     if (!led_boot_mode_valid(g_cfg.boot_led)) {
         snprintf(g_cfg.boot_led, sizeof(g_cfg.boot_led), "comet");
     }
@@ -392,6 +426,17 @@ void config_save(void)
     save_i32(h, "lcd_voff", g_cfg.lcd_voff);
     save_i32(h, "bl_day", g_cfg.bl_day);
     save_i32(h, "bl_night", g_cfg.bl_night);
+    save_i32(h, "lcd_sat", g_cfg.lcd_sat);
+    save_i32(h, "lcd_exposure", g_cfg.lcd_exposure);
+    save_i32(h, "lcd_contrast", g_cfg.lcd_contrast);
+    save_i32(h, "lcd_gamma", g_cfg.lcd_gamma);
+    save_i32(h, "lcd_highlights", g_cfg.lcd_highlights);
+    save_i32(h, "lcd_shadows", g_cfg.lcd_shadows);
+    save_i32(h, "lcd_warmth", g_cfg.lcd_warmth);
+    save_i32(h, "lcd_tint", g_cfg.lcd_tint);
+    save_i32(h, "lcd_vibrance", g_cfg.lcd_vibrance);
+    save_i32(h, "lcd_sharpen", g_cfg.lcd_sharpen);
+    save_i32(h, "quiet_on", g_cfg.quiet_enabled ? 1 : 0);
 
     err = nvs_commit(h);
     nvs_close(h);
@@ -439,6 +484,7 @@ void config_to_json(cJSON *root)
     cJSON_AddNumberToObject(root, "led_max_ma", g_cfg.led_max_ma);
     cJSON_AddStringToObject(root, "quiet_start", g_cfg.quiet_start);
     cJSON_AddStringToObject(root, "quiet_end", g_cfg.quiet_end);
+    cJSON_AddBoolToObject(root, "quiet_enabled", g_cfg.quiet_enabled);
     cJSON_AddNumberToObject(root, "near_radius_km", g_cfg.near_radius_km);
     cJSON_AddNumberToObject(root, "near_min_mag", g_cfg.near_min_mag);
     cJSON_AddNumberToObject(root, "global_min_mag", g_cfg.global_min_mag);
@@ -491,6 +537,16 @@ void config_to_json(cJSON *root)
     cJSON_AddNumberToObject(root, "lcd_voff", g_cfg.lcd_voff);
     cJSON_AddNumberToObject(root, "bl_day", g_cfg.bl_day);
     cJSON_AddNumberToObject(root, "bl_night", g_cfg.bl_night);
+    cJSON_AddNumberToObject(root, "lcd_sat", g_cfg.lcd_sat);
+    cJSON_AddNumberToObject(root, "lcd_exposure", g_cfg.lcd_exposure);
+    cJSON_AddNumberToObject(root, "lcd_contrast", g_cfg.lcd_contrast);
+    cJSON_AddNumberToObject(root, "lcd_gamma", g_cfg.lcd_gamma);
+    cJSON_AddNumberToObject(root, "lcd_highlights", g_cfg.lcd_highlights);
+    cJSON_AddNumberToObject(root, "lcd_shadows", g_cfg.lcd_shadows);
+    cJSON_AddNumberToObject(root, "lcd_warmth", g_cfg.lcd_warmth);
+    cJSON_AddNumberToObject(root, "lcd_tint", g_cfg.lcd_tint);
+    cJSON_AddNumberToObject(root, "lcd_vibrance", g_cfg.lcd_vibrance);
+    cJSON_AddNumberToObject(root, "lcd_sharpen", g_cfg.lcd_sharpen);
 
     cJSON *names = cJSON_AddArrayToObject(root, "wallpaper_names");
     for (int i = 0; i < wallpaper_count(); i++) {
@@ -650,8 +706,9 @@ bool config_apply_json(const cJSON *root, char *err, size_t errlen)
     }
     if ((it = cJSON_GetObjectItem(root, "led_max_ma"))) {
         int v = it->valueint;
-        if (!cJSON_IsNumber(it) || v < 20 || v > 600) {
-            snprintf(err, errlen, "led_max_ma 20..600");
+        /* 420 = 7 LEDs x 60 mA, full white: the most the ring can draw */
+        if (!cJSON_IsNumber(it) || v < 20 || v > 420) {
+            snprintf(err, errlen, "led_max_ma 20..420");
             return false;
         }
         next.led_max_ma = v;
@@ -803,6 +860,13 @@ bool config_apply_json(const cJSON *root, char *err, size_t errlen)
         }
         next.wall_rotate_min = it->valueint;
     }
+    if ((it = cJSON_GetObjectItem(root, "quiet_enabled"))) {
+        if (!cJSON_IsBool(it)) {
+            snprintf(err, errlen, "quiet_enabled must be true/false");
+            return false;
+        }
+        next.quiet_enabled = cJSON_IsTrue(it);
+    }
     if ((it = cJSON_GetObjectItem(root, "music_hold"))) {
         if (!cJSON_IsBool(it)) {
             snprintf(err, errlen, "music_hold must be true/false");
@@ -865,6 +929,16 @@ bool config_apply_json(const cJSON *root, char *err, size_t errlen)
             { "lcd_voff",  0, 127, offsetof(app_config_t, lcd_voff) },
             { "bl_day",    1, 100, offsetof(app_config_t, bl_day) },
             { "bl_night",  0, 100, offsetof(app_config_t, bl_night) },
+            { "lcd_sat",   0, 200, offsetof(app_config_t, lcd_sat) },
+            { "lcd_exposure",   -100, 100, offsetof(app_config_t, lcd_exposure) },
+            { "lcd_contrast",   -100, 100, offsetof(app_config_t, lcd_contrast) },
+            { "lcd_gamma",        50, 200, offsetof(app_config_t, lcd_gamma) },
+            { "lcd_highlights", -100, 100, offsetof(app_config_t, lcd_highlights) },
+            { "lcd_shadows",    -100, 100, offsetof(app_config_t, lcd_shadows) },
+            { "lcd_warmth",     -100, 100, offsetof(app_config_t, lcd_warmth) },
+            { "lcd_tint",       -100, 100, offsetof(app_config_t, lcd_tint) },
+            { "lcd_vibrance",   -100, 100, offsetof(app_config_t, lcd_vibrance) },
+            { "lcd_sharpen",       0, 100, offsetof(app_config_t, lcd_sharpen) },
         };
         for (size_t k = 0; k < sizeof(lcd) / sizeof(lcd[0]); k++) {
             if ((it = cJSON_GetObjectItem(root, lcd[k].key))) {
@@ -903,9 +977,22 @@ bool config_apply_json(const cJSON *root, char *err, size_t errlen)
     bool lcd_changed = next.lcd_vrh != g_cfg.lcd_vrh || next.lcd_vcomh != g_cfg.lcd_vcomh ||
                        next.lcd_vcoml != g_cfg.lcd_vcoml || next.lcd_voff != g_cfg.lcd_voff;
     bool hz_changed = next.lcd_hz != g_cfg.lcd_hz;
+    bool pic_changed = next.lcd_sat != g_cfg.lcd_sat ||
+                       next.lcd_exposure != g_cfg.lcd_exposure ||
+                       next.lcd_contrast != g_cfg.lcd_contrast ||
+                       next.lcd_gamma != g_cfg.lcd_gamma ||
+                       next.lcd_highlights != g_cfg.lcd_highlights ||
+                       next.lcd_shadows != g_cfg.lcd_shadows ||
+                       next.lcd_warmth != g_cfg.lcd_warmth ||
+                       next.lcd_tint != g_cfg.lcd_tint ||
+                       next.lcd_vibrance != g_cfg.lcd_vibrance ||
+                       next.lcd_sharpen != g_cfg.lcd_sharpen;
     g_cfg = next;
     if (hz_changed) {
         display_set_refresh(g_cfg.lcd_hz);
+    }
+    if (pic_changed) {
+        display_set_picture();
     }
     if (loc_changed) {
         g_location_changed = true;
@@ -954,6 +1041,10 @@ static int local_minutes(void)
 
 bool config_quiet_now(void)
 {
+    /* off by choice, or the clock is still on 1970 and would guess the hour */
+    if (!g_cfg.quiet_enabled || !time_is_synced()) {
+        return false;
+    }
     int start = config_parse_hhmm(g_cfg.quiet_start);
     int end = config_parse_hhmm(g_cfg.quiet_end);
     if (start < 0 || end < 0 || start == end) {

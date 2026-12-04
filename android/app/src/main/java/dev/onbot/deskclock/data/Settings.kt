@@ -67,10 +67,28 @@ class SettingsStore(context: Context) {
 
     // -- tempo server (cloud/tempo): base https URL, "" = off --------------
 
-    val tempoServerFlow: Flow<String> = ds.data.map { it[K.TEMPO_SERVER] ?: "" }
+    /** The project's own tempo service (cloud/tempo on Vercel) unless the user
+     *  set another one; "off" turns tempo lookups off. */
+    val tempoServerFlow: Flow<String> = ds.data.map {
+        when (val v = it[K.TEMPO_SERVER]) { null, "" -> DEFAULT_TEMPO_SERVER; "off" -> ""; else -> v }
+    }
 
     suspend fun setTempoServer(url: String) {
-        ds.edit { it[K.TEMPO_SERVER] = url.trim().trimEnd('/') }
+        ds.edit { it[K.TEMPO_SERVER] = url.trim().trimEnd('/').ifEmpty { "off" } }
+    }
+
+    companion object {
+        const val DEFAULT_TEMPO_SERVER = "https://quartz-12b7fb.vercel.app"
+    }
+
+    // -- per-track live sync (offset, tapped tempo), keyed by artist|title --
+
+    suspend fun trackSync(key: String): dev.onbot.deskclock.util.TrackSync =
+        dev.onbot.deskclock.util.TrackSync.decode(ds.data.first()[stringPreferencesKey("sync:$key")])
+
+    suspend fun saveTrackSync(key: String, sync: dev.onbot.deskclock.util.TrackSync) {
+        val k = stringPreferencesKey("sync:$key")
+        ds.edit { if (sync.isDefault) it.remove(k) else it[k] = sync.encode() }
     }
 
     // -- call takeover: incoming calls take over the clock (off by default) --

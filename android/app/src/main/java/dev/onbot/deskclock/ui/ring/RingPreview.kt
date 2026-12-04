@@ -32,6 +32,8 @@ fun RingPreview(
     intensity: Int,
     modifier: Modifier = Modifier,
     size: Int = 200,
+    /** Live colours from the clock (GET /led/state); null = simulate. */
+    px: List<Color>? = null,
 ) {
     var time by remember { mutableFloatStateOf(0f) }
 
@@ -53,7 +55,7 @@ fun RingPreview(
     // `time` is read inside the draw lambda, not in composition: a frame tick
     // only redraws the canvas instead of recomposing this composable 60x/s.
     Canvas(modifier = modifier.size(size.dp)) {
-        val colors = RingMath.colors(mode, palette, time, intensity)
+        val colors = px?.takeIf { it.isNotEmpty() } ?: RingMath.colors(mode, palette, time, intensity)
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
         val radius = this.size.minDimension * 0.30f
         val dot = this.size.minDimension * 0.085f

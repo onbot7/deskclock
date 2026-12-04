@@ -1,6 +1,6 @@
 {
   "name": "deskclock",
-  "version": "2.1.2",
+  "version": "2.1.4",
   "new_install_prompt_erase": false,
   "builds": [
     {

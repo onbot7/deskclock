@@ -15,7 +15,7 @@
  *
  * The ESP32 touch peripheral reports a charge/discharge count that DROPS when
  * a finger adds capacitance. Through 3 mm acrylic the drop is small (a few %),
- * so: hardware IIR filter (10 ms), a slow baseline that only tracks while
+ * so: the driver's software IIR filter (20 ms), a slow baseline that only tracks while
  * untouched (follows humidity/temperature drift), and a relative threshold
  * with debounce. Tap = dismiss alert or next slide; hold >= 800 ms then
  * release = pin; hold 3 s = show the pairing code (fires while held). */
@@ -35,7 +35,7 @@ static bool s_ok;
 #if !CONFIG_DESKCLOCK_QEMU
 static touch_channel_handle_t s_chan;
 
-/* Smoothed reading (software IIR, 10 ms), same counts as the old driver */
+/* Smoothed reading (driver's software IIR, 20 ms), same counts as the old driver */
 static esp_err_t read_pad(uint16_t *out)
 {
     uint32_t v = 0;
@@ -61,6 +61,12 @@ void touch_init(void)
     touch_sensor_sample_config_t sample =
         TOUCH_SENSOR_V1_DEFAULT_SAMPLE_CONFIG(4.096f, TOUCH_VOLT_LIM_L_0V5, TOUCH_VOLT_LIM_H_1V7);
     touch_sensor_config_t sens_cfg = TOUCH_SENSOR_DEFAULT_BASIC_CONFIG(1, &sample);
+    /* The default 320 us scan interval keeps the pad measuring almost all the
+     * time, and the driver's filter timer busy-waits for the measurement to
+     * finish (touch_ll_is_measure_done loop, priority 22 on core 0): ~20 % of
+     * core 0 and a sluggish UI. 0x1000 RTC slow ticks at 150 kHz is the legacy
+     * driver's pace; the filter only needs to run once per 20 ms poll. */
+    sens_cfg.meas_interval_us = 27306.0f;
     touch_sensor_handle_t sens = NULL;
     if (touch_sensor_new_controller(&sens_cfg, &sens) != ESP_OK) {
         ESP_LOGE(TAG, "touch controller init failed");
@@ -73,6 +79,7 @@ void touch_init(void)
         .group = TOUCH_CHAN_TRIG_GROUP_BOTH,
     };
     touch_sensor_filter_config_t filt = TOUCH_SENSOR_DEFAULT_FILTER_CONFIG();
+    filt.interval_ms = 20;                  /* = PERIOD_MS */
     if (touch_sensor_new_channel(sens, PAD, &chan_cfg, &s_chan) != ESP_OK ||
         touch_sensor_config_filter(sens, &filt) != ESP_OK ||
         touch_sensor_enable(sens) != ESP_OK ||

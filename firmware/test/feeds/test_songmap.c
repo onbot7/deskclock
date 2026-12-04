@@ -38,6 +38,16 @@ int main(void)
     }
     strcat(big, "&l=");
     assert(!songmap_parse(big, &m));
+    /* beat grid */
+    uint32_t since, per;
+    int32_t k;
+    assert(!songmap_beat(0.0f, 0, 1000, &since, &per, &k));
+    assert(songmap_beat(120.0f, 250, 250, &since, &per, &k) && since == 0 && per == 500 && k == 0);
+    assert(songmap_beat(120.0f, 250, 1000, &since, &per, &k) && since == 250 && k == 1);
+    assert(songmap_beat(120.0f, 250, 0, &since, &per, &k) && since == 250 && k == -1);   /* before the phase */
+    assert(songmap_beat(120.0f, 250, -260, &since, &per, &k) && since == 490 && k == -2);
+    /* exact period: 123 BPM after 10 minutes is still on the grid */
+    assert(songmap_beat(123.0f, 0, 600000, &since, &per, &k) && per == 488 && k == 1230 && since == 0);
     puts("test_songmap: OK");
     return 0;
 }

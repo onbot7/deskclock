@@ -1,8 +1,8 @@
 package dev.onbot.deskclock.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 
 /**
@@ -23,6 +25,10 @@ import androidx.compose.ui.unit.dp
  * bottom (white). Brightness isn't here, the ring has its own. [onChange]
  * fires continuously while dragging (send it live); [onDone] when the finger
  * lifts (save it).
+ *
+ * The field sits in a scrolling page: a drag that starts mostly up or down
+ * is left to the page and picks nothing. Taps and sideways drags pick.
+ * [onDone] only fires for a pick that finished, never for a cancelled one.
  */
 @Composable
 fun LedColorField(
@@ -44,20 +50,42 @@ fun LedColorField(
         modifier
             .fillMaxWidth()
             .height(160.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { p ->
-                    at(p, size.width.toFloat(), size.height.toFloat())
-                    onChange(color()); onDone(color())
-                }
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { p -> at(p, size.width.toFloat(), size.height.toFloat()); onChange(color()) },
-                    onDragEnd = { onDone(color()) },
-                    onDragCancel = { onDone(color()) },
-                ) { change, _ ->
-                    at(change.position, size.width.toFloat(), size.height.toFloat())
-                    onChange(color())
+            // keyed on initial: hue/sat are re-made when it changes
+            .pointerInput(initial) {
+                awaitEachGesture {
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val slop = viewConfiguration.touchSlop
+                    var moved = Offset.Zero
+                    var dragging = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break   // cancelled
+                        if (!c.pressed) {
+                            if (c.isConsumed) break                                      // taken elsewhere
+                            if (!dragging) at(down.position, w, h)                       // a tap
+                            else at(c.position, w, h)
+                            c.consume()
+                            onChange(color()); onDone(color())
+                            break
+                        }
+                        if (dragging) {
+                            c.consume()
+                            at(c.position, w, h)
+                            onChange(color())
+                            continue
+                        }
+                        if (c.isConsumed) break                                          // the page scrolls
+                        moved += c.positionChange()
+                        if (moved.getDistance() > slop) {
+                            if (abs(moved.x) <= abs(moved.y)) break                      // vertical: let the page scroll
+                            dragging = true
+                            c.consume()
+                            at(c.position, w, h)
+                            onChange(color())
+                        }
+                    }
                 }
             },
     ) {

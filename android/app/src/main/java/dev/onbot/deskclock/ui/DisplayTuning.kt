@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.onbot.deskclock.data.DeviceConfig
+import dev.onbot.deskclock.data.PICTURE_DEFAULTS
 import dev.onbot.deskclock.net.Api
 import dev.onbot.deskclock.net.BridgeState
 import dev.onbot.deskclock.ui.theme.TextFaint
@@ -58,6 +59,10 @@ fun DisplayTuningCard(snackbar: (String) -> Unit) {
     var voff by remember { mutableFloatStateOf(0x06.toFloat()) }
     var blDay by remember { mutableFloatStateOf(100f) }
     var blNight by remember { mutableFloatStateOf(25f) }
+    var sat by remember { mutableFloatStateOf(100f) }
+    // picture: key -> value, defaults from PICTURE_DEFAULTS (lcd_sat lives in sat)
+    val pic = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    fun picOf(key: String) = pic[key] ?: (PICTURE_DEFAULTS[key] ?: 0).toFloat()
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(stored) {
@@ -65,7 +70,10 @@ fun DisplayTuningCard(snackbar: (String) -> Unit) {
         if (loaded) return@LaunchedEffect
         profile = c.lcdProfile; vrh = c.lcdVrh.toFloat(); vcomh = c.lcdVcomh.toFloat()
         vcoml = c.lcdVcoml.toFloat(); voff = c.lcdVoff.toFloat()
-        blDay = c.blDay.toFloat(); blNight = c.blNight.toFloat(); loaded = true
+        blDay = c.blDay.toFloat(); blNight = c.blNight.toFloat()
+        sat = c.lcdSat.toFloat()
+        pictureValues(c).forEach { (k, v) -> pic[k] = v.toFloat() }
+        loaded = true
     }
 
     fun send(fields: Map<String, Any>, note: String? = null) {
@@ -79,6 +87,16 @@ fun DisplayTuningCard(snackbar: (String) -> Unit) {
                         lcdVcomh = vcomh.roundToInt(), lcdVcoml = vcoml.roundToInt(),
                         lcdVoff = voff.roundToInt(),
                         blDay = blDay.roundToInt(), blNight = blNight.roundToInt(),
+                        lcdSat = sat.roundToInt(),
+                        lcdExposure = picOf("lcd_exposure").roundToInt(),
+                        lcdContrast = picOf("lcd_contrast").roundToInt(),
+                        lcdGamma = picOf("lcd_gamma").roundToInt(),
+                        lcdHighlights = picOf("lcd_highlights").roundToInt(),
+                        lcdShadows = picOf("lcd_shadows").roundToInt(),
+                        lcdWarmth = picOf("lcd_warmth").roundToInt(),
+                        lcdTint = picOf("lcd_tint").roundToInt(),
+                        lcdVibrance = picOf("lcd_vibrance").roundToInt(),
+                        lcdSharpen = picOf("lcd_sharpen").roundToInt(),
                     )
                     note?.let(snackbar)
                 }
@@ -148,7 +166,7 @@ fun DisplayTuningCard(snackbar: (String) -> Unit) {
                     selected = profile == key,
                     onClick = {
                         profile = key
-                        send(mapOf("lcd_profile" to key), "Profile saved — reboot the clock to apply")
+                        send(mapOf("lcd_profile" to key), "Profile saved, restart the clock to apply")
                     },
                     label = { Text(label) },
                 )
@@ -174,7 +192,62 @@ fun DisplayTuningCard(snackbar: (String) -> Unit) {
             }) { Text("Reset to defaults") }
         }
     }
+
+    SectionCard(title = "PICTURE") {
+        Text(
+            "How the clock draws every image. Each slider applies when you let go.",
+            style = MaterialTheme.typography.bodySmall, color = TextMuted,
+        )
+        PICTURE_SLIDERS.forEach { s ->
+            if (s.key == "lcd_sat") {
+                TuneSlider(s.label, sat, s.range, "%d%%", onChange = { sat = it },
+                    onDone = { send(mapOf("lcd_sat" to sat.roundToInt())) })
+            } else {
+                TuneSlider(s.label, picOf(s.key), s.range, s.fmt, display = s.display,
+                    onChange = { pic[s.key] = it },
+                    onDone = { send(mapOf(s.key to picOf(s.key).roundToInt())) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = {
+            PICTURE_DEFAULTS.forEach { (k, v) -> if (k == "lcd_sat") sat = v.toFloat() else pic[k] = v.toFloat() }
+            send(PICTURE_DEFAULTS, "Picture reset")
+        }) { Text("Reset picture") }
+    }
 }
+
+/** One picture slider: config key, label, range, value format. */
+internal data class PictureSlider(
+    val key: String,
+    val label: String,
+    val range: ClosedFloatingPointRange<Float>,
+    val fmt: String = "%+d",
+    val display: ((Int) -> String)? = null,
+)
+
+internal val PICTURE_SLIDERS = listOf(
+    PictureSlider("lcd_exposure", "Exposure", -100f..100f),
+    PictureSlider("lcd_contrast", "Contrast", -100f..100f),
+    PictureSlider("lcd_gamma", "Gamma", 50f..200f, display = ::gammaText),
+    PictureSlider("lcd_highlights", "Highlights", -100f..100f),
+    PictureSlider("lcd_shadows", "Shadows", -100f..100f),
+    PictureSlider("lcd_warmth", "Warmth", -100f..100f),
+    PictureSlider("lcd_tint", "Tint", -100f..100f),
+    PictureSlider("lcd_vibrance", "Vibrance", -100f..100f),
+    PictureSlider("lcd_sat", "Saturation", 0f..200f, "%d%%"),
+    PictureSlider("lcd_sharpen", "Sharpening", 0f..100f, "%d"),
+)
+
+/** lcd_gamma is gamma x 100: 100 shows as 1.00. */
+internal fun gammaText(v: Int): String = String.format(java.util.Locale.US, "%.2f", v / 100.0)
+
+/** The picture keys of a config, as sent to /config. */
+internal fun pictureValues(c: DeviceConfig): Map<String, Int> = linkedMapOf(
+    "lcd_exposure" to c.lcdExposure, "lcd_contrast" to c.lcdContrast, "lcd_gamma" to c.lcdGamma,
+    "lcd_highlights" to c.lcdHighlights, "lcd_shadows" to c.lcdShadows, "lcd_warmth" to c.lcdWarmth,
+    "lcd_tint" to c.lcdTint, "lcd_vibrance" to c.lcdVibrance, "lcd_sat" to c.lcdSat,
+    "lcd_sharpen" to c.lcdSharpen,
+)
 
 @Composable
 private fun TuneSlider(
@@ -183,6 +256,7 @@ private fun TuneSlider(
     range: ClosedFloatingPointRange<Float>,
     fmt: String,
     shift: Int = 0,
+    display: ((Int) -> String)? = null,
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
 ) {
@@ -196,7 +270,7 @@ private fun TuneSlider(
             valueRange = range,
             modifier = Modifier.weight(1f),
         )
-        Text(fmt.format(value.roundToInt() + shift), modifier = Modifier.width(44.dp),
+        Text(display?.invoke(value.roundToInt() + shift) ?: fmt.format(value.roundToInt() + shift), modifier = Modifier.width(44.dp),
             style = MaterialTheme.typography.bodySmall, color = TextMuted)
     }
 }

@@ -377,6 +377,21 @@ static esp_err_t h_status(httpd_req_t *req)
         cJSON_AddNullToObject(root, "last_art_ts");
     }
 
+    cJSON_AddBoolToObject(root, "quiet", config_quiet_now());
+    {
+        /* the song map the phone sent for this track (LED "song" effect),
+         * the tempo in use (tap tempo or the map's) and the sync offset */
+        int nsec, nlines;
+        float bpm;
+        int32_t offset;
+        cJSON *song = cJSON_AddObjectToObject(root, "song");
+        cJSON_AddBoolToObject(song, "map", feeds_song_info(&nsec, &nlines, &bpm, &offset));
+        cJSON_AddNumberToObject(song, "sections", nsec);
+        cJSON_AddNumberToObject(song, "lines", nlines);
+        cJSON_AddNumberToObject(song, "bpm", bpm);
+        cJSON_AddNumberToObject(song, "offset_ms", offset);
+    }
+
     if (st.media.title[0] || st.media.playing) {
         cJSON_AddItemToObject(root, "media", media_json(&st));
     } else {
@@ -423,6 +438,11 @@ static esp_err_t h_config_post(httpd_req_t *req)
     }
     char err[96] = "";
     bool ok = config_apply_json(root, err, sizeof(err));
+    /* a saved LED choice ends the colour-picker preview at once */
+    if (ok && (cJSON_GetObjectItem(root, "led_mode") || cJSON_GetObjectItem(root, "led_palette") ||
+               cJSON_GetObjectItem(root, "led_color"))) {
+        led_preview_cancel();
+    }
     cJSON_Delete(root);
     if (!ok) {
         return send_error(req, "400 Bad Request", err);
@@ -759,16 +779,25 @@ static esp_err_t h_cmd(httpd_req_t *req)
         cJSON_AddStringToObject(r, "token", g_cfg.api_token);
         return send_json(req, "200 OK", r);
     }
-    /* colour picker, live: sets the custom colour in RAM only (the app
-     * saves it to the config once, when the finger lifts) */
+    /* colour picker, live: the ring shows the colour for ~10 s without
+     * touching g_cfg (the app saves it with /config when the finger lifts) */
     if ((j = cJSON_GetObjectItem(root, "led_preview")) && cJSON_IsString(j) &&
         j->valuestring[0] == '#' && strlen(j->valuestring) == 7) {
         char *end = NULL;
         long rgb = strtol(j->valuestring + 1, &end, 16);
         if (end && !*end) {
-            g_cfg.led_color = (int)rgb;
-            snprintf(g_cfg.led_palette, sizeof(g_cfg.led_palette), "custom");
+            led_preview_color((int)rgb);
         }
+    }
+    /* LED settings back to the first-boot defaults; also ends a preview,
+     * an effect override and a PixelForge image */
+    if ((j = cJSON_GetObjectItem(root, "led_reset")) && cJSON_IsTrue(j)) {
+        config_led_defaults(&g_cfg);
+        led_preview_cancel();
+        led_override(NULL);
+        led_set_pixels(NULL, 0);
+        config_save();
+        ESP_LOGI(TAG, "LED settings reset");
     }
     /* the pairing screen on the clock itself (already-paired phones and
      * screenshots); the token stays on the clock's screen */
@@ -995,6 +1024,53 @@ static esp_err_t h_media_map(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+/* POST /media/sync {"offset_ms","bpm","phase_ms"} (all optional): the app's
+ * live adjuster and tap tempo for the "song" effect, RAM only, cleared on a
+ * track change. offset_ms -10000..10000 is added to the song position;
+ * bpm 40..240 with phase_ms (a beat's song time) replaces the map's beat
+ * grid, bpm 0 goes back to the map's. Replies with the state in use. */
+static esp_err_t h_media_sync(httpd_req_t *req)
+{
+    if (!authorised(req)) {
+        return deny(req);
+    }
+    char *body = read_body(req, 512);
+    cJSON *root = body ? cJSON_Parse(body) : NULL;
+    free(body);
+    if (!root || !cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "invalid json");
+    }
+    const cJSON *o = cJSON_GetObjectItem(root, "offset_ms");
+    const cJSON *b = cJSON_GetObjectItem(root, "bpm");
+    const cJSON *ph = cJSON_GetObjectItem(root, "phase_ms");
+    const char *err = NULL;
+    if (o && (!cJSON_IsNumber(o) || o->valuedouble < -10000 || o->valuedouble > 10000)) {
+        err = "offset_ms -10000..10000";
+    } else if (b && (!cJSON_IsNumber(b) || (b->valuedouble != 0 && (b->valuedouble < 40 || b->valuedouble > 240)))) {
+        err = "bpm 0 or 40..240";
+    } else if (ph && (!cJSON_IsNumber(ph) || ph->valuedouble < -86400000.0 || ph->valuedouble > 86400000.0)) {
+        err = "phase_ms: song time in ms";
+    }
+    if (err) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", err);
+    }
+    int32_t offset = o ? (int32_t)o->valuedouble : 0;
+    float bpm = b ? (float)b->valuedouble : 0.0f;
+    int64_t phase = ph ? (int64_t)ph->valuedouble : 0;
+    cJSON_Delete(root);
+    feeds_song_sync(o ? &offset : NULL, b ? &bpm : NULL, ph ? &phase : NULL);
+
+    int nsec, nlines;
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddBoolToObject(out, "ok", true);
+    cJSON_AddBoolToObject(out, "map", feeds_song_info(&nsec, &nlines, &bpm, &offset));
+    cJSON_AddNumberToObject(out, "offset_ms", offset);
+    cJSON_AddNumberToObject(out, "bpm", bpm);
+    return send_json(req, "200 OK", out);
+}
+
 /* POST /boot/logo: the boot screen logo as a text image (RLE4/A4 alpha,
  * feeds/textimg.h, up to 8 KB), drawn by the phone from an SVG or PNG and
  * tinted with boot_fg. Empty body removes it. Select with boot_icon "logo". */
@@ -1119,6 +1195,30 @@ static esp_err_t h_led_pixels_clear(httpd_req_t *req)
     }
     led_set_pixels(NULL, 0);
     return send_json(req, "200 OK", cJSON_CreateObject());
+}
+
+/* GET /led/state: what the ring shows now, the bytes last sent to the strip
+ * (after gamma and the current cap), to check the real ring remotely */
+static esp_err_t h_led_state(httpd_req_t *req)
+{
+    if (!authorised(req)) {
+        return deny(req);
+    }
+    led_state_t s;
+    led_state_get(&s);
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddStringToObject(out, "mode", s.mode);
+    cJSON_AddStringToObject(out, "palette", g_cfg.led_palette);
+    cJSON_AddStringToObject(out, "effective_palette", s.palette);
+    cJSON_AddBoolToObject(out, "preview", s.preview);
+    cJSON_AddBoolToObject(out, "quiet", s.quiet);
+    cJSON_AddNumberToObject(out, "ma", (int)(s.ma + 0.5f));
+    cJSON *px = cJSON_AddArrayToObject(out, "px");
+    for (int i = 0; i < 7; i++) {
+        const int rgb[3] = { s.px[i][0], s.px[i][1], s.px[i][2] };
+        cJSON_AddItemToArray(px, cJSON_CreateIntArray(rgb, 3));
+    }
+    return send_json(req, "200 OK", out);
 }
 
 static esp_err_t h_effects(httpd_req_t *req)
@@ -1294,7 +1394,7 @@ void http_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = CONFIG_DESKCLOCK_API_PORT;
-    cfg.max_uri_handlers = 32;   /* 24 today; /pc and /call still to come */
+    cfg.max_uri_handlers = 32;   /* 31 today */
     /* PEM parse + ECDSA P-256 verify for /update run in this task. 6144 B
      * left too little margin for mbedTLS; 2 KB more buys a safe OTA. */
     cfg.stack_size = 8192;
@@ -1324,6 +1424,7 @@ void http_server_start(void)
         { .uri = "/boot/logo",  .method = HTTP_POST, .handler = h_boot_logo },
         { .uri = "/log",        .method = HTTP_GET,  .handler = h_log },
         { .uri = "/media/map",  .method = HTTP_POST, .handler = h_media_map },
+        { .uri = "/media/sync", .method = HTTP_POST, .handler = h_media_sync },
         { .uri = "/coredump",   .method = HTTP_GET,  .handler = h_coredump },
         { .uri = "/pomodoro",   .method = HTTP_GET,  .handler = h_pomodoro_get },
         { .uri = "/pomodoro",   .method = HTTP_POST, .handler = h_pomodoro_post },
@@ -1336,6 +1437,7 @@ void http_server_start(void)
         { .uri = "/quake",             .method = HTTP_POST, .handler = h_quake },
         { .uri = "/led/pixels",        .method = HTTP_POST, .handler = h_led_pixels },
         { .uri = "/led/pixels",        .method = HTTP_DELETE, .handler = h_led_pixels_clear },
+        { .uri = "/led/state",         .method = HTTP_GET,  .handler = h_led_state },
         { .uri = "/wallpaper",         .method = HTTP_GET,  .handler = h_wallpaper_get },
         { .uri = "/wallpaper",         .method = HTTP_POST, .handler = h_wallpaper_post },
         { .uri = "/wallpaper/preview", .method = HTTP_GET,  .handler = h_wallpaper_preview },

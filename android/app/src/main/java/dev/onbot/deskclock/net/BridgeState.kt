@@ -34,6 +34,18 @@ object BridgeState {
 
     val serviceRunning = MutableStateFlow(false)
 
+    /** What drives the ring's "song" effect for the current track:
+     *  "lyrics" (synced lyrics map), "beat" (tempo only) or "none". */
+    val songSource = MutableStateFlow<String?>(null)
+
+    /** The phone player's position as last read (MediaWatcher), for tap tempo. */
+    val playhead = MutableStateFlow<dev.onbot.deskclock.util.Playhead?>(null)
+
+    /** Saved live sync of the current track; the lyric lines follow its offset. */
+    val trackSync = MutableStateFlow(dev.onbot.deskclock.util.TrackSync())
+    /** Track key (SongSync.trackKey) that [trackSync] belongs to. */
+    val trackSyncKey = MutableStateFlow<String?>(null)
+
     fun reset() {
         status.value = null
         connection.value = ConnectionState.DISCONNECTED

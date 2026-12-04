@@ -3,8 +3,69 @@
 #include "esp_log.h"
 #include "driver/gpio.h"
 #include "esp_lvgl_port.h"
+#include "lvgl_private.h"         /* lv_display_t.flush_cb */
+#include "config.h"
 
 static const char *TAG = "display";
+
+/* ---- picture pipeline (config lcd_exposure .. lcd_sharpen, lcd_sat) ------
+ * The panel has no colour-enhancement registers, so tone, colour and
+ * sharpening (picture.c) run in the flush callback, in place, on native (not
+ * yet byte-swapped) pixels: the partial buffer is re-rendered for every
+ * frame, so nothing accumulates. Defaults skip the pass entirely. The area is
+ * the logical (unrotated) one and the buffer stride is its width. */
+#include "picture.h"
+
+static void pic_apply(const lv_area_t *area, uint8_t *px_map)
+{
+    picture_apply((uint16_t *)px_map, lv_area_get_width(area), lv_area_get_height(area));
+}
+
+static void pic_from_cfg(void)
+{
+    const picture_params_t p = {
+        .exposure = g_cfg.lcd_exposure,
+        .contrast = g_cfg.lcd_contrast,
+        .gamma = g_cfg.lcd_gamma,
+        .highlights = g_cfg.lcd_highlights,
+        .shadows = g_cfg.lcd_shadows,
+        .warmth = g_cfg.lcd_warmth,
+        .tint = g_cfg.lcd_tint,
+        .vibrance = g_cfg.lcd_vibrance,
+        .sat = g_cfg.lcd_sat,
+        .sharpen = g_cfg.lcd_sharpen,
+    };
+    picture_set(&p);
+}
+
+#if !CONFIG_DESKCLOCK_QEMU
+static lv_display_flush_cb_t s_port_flush;
+
+/* Wraps esp_lvgl_port's flush (which byte-swaps for SPI, so this must run first) */
+static void pic_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    pic_apply(area, px_map);
+    s_port_flush(disp, area, px_map);
+}
+#endif
+
+void display_set_picture(void)
+{
+    /* Under the LVGL lock no flush is running, so the table swap is clean;
+     * then redraw everything so the change shows now, not at the next update */
+    if (lvgl_port_lock(1000)) {
+        pic_from_cfg();
+        lv_display_t *d = lv_display_get_default();
+        if (d) {
+            lv_obj_invalidate(lv_screen_active());
+            lv_obj_invalidate(lv_layer_top());
+            lv_obj_invalidate(lv_layer_sys());
+        }
+        lvgl_port_unlock();
+    } else {
+        pic_from_cfg();     /* still safe: a flush reads the other half */
+    }
+}
 
 /* ---- frame-time counters (cumulative; /status reports them and a poller
  * diffs two samples). Updated from LVGL display events in the LVGL task. */
@@ -82,6 +143,7 @@ static uint8_t s_qbuf_b[LCD_H_RES * QEMU_BUF_LINES * 2];
 
 static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
+    pic_apply(area, px_map);
     esp_lcd_panel_draw_bitmap(s_qpanel, area->x1, area->y1,
                               area->x2 + 1, area->y2 + 1, px_map);
     lv_display_flush_ready(disp);
@@ -119,6 +181,7 @@ void display_init(void)
     lv_display_set_buffers(disp, s_qbuf_a, s_qbuf_b, sizeof(s_qbuf_a),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_default(disp);
+    pic_from_cfg();
 
     ESP_LOGI(TAG, "QEMU RGB panel %dx%d (run with: idf.py qemu --graphics monitor)",
              LCD_H_RES, LCD_V_RES);
@@ -142,7 +205,6 @@ void display_set_refresh(int hz)
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_ili9341.h"
 #include <string.h>
-#include "config.h"
 
 /* "vivid" = Adafruit_ILI9341's analogue setup (VCOM 3E/28, offset 86,
  * steeper gamma): deeper blacks on MSP28xx panels than the component's
@@ -387,6 +449,9 @@ void display_init(void)
     ESP_LOGI(TAG, "LVGL display added");
     lvgl_port_lock(0);
     gfx_attach(disp);
+    s_port_flush = disp->flush_cb;
+    lv_display_set_flush_cb(disp, pic_flush_cb);
+    pic_from_cfg();
     lvgl_port_unlock();
 
     /* Rotate the 240x320 logical UI into the 320x240 panel frame. The panel

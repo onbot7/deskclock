@@ -72,6 +72,8 @@ fun StatusScreen(
     modifier: Modifier = Modifier,
     snackbar: (String) -> Unit,
     onOpenDiagnostics: () -> Unit,
+    /** Now playing tile: opens the LED page (song effect and its sync). */
+    onOpenLed: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -113,6 +115,7 @@ fun StatusScreen(
             status = status,
             online = connection == ConnectionState.CONNECTED,
             onDiagnostics = onOpenDiagnostics,
+            onOpenLed = onOpenLed,
         )
 
         // -- connection: one compact line, tap to refresh --------------------
@@ -297,6 +300,7 @@ private fun StatusTiles(
     status: dev.onbot.deskclock.data.Status?,
     online: Boolean,
     onDiagnostics: () -> Unit,
+    onOpenLed: () -> Unit,
 ) {
     val gap = 6.dp
     val accent = MaterialTheme.colorScheme.primary
@@ -326,9 +330,10 @@ private fun StatusTiles(
             }
             FlipTile("seismic", Modifier.weight(1f).height(h), qc, period = 7000L,
                 front = { Text(q?.let { "%.1f".format(it.mag) } ?: "--", style = MaterialTheme.typography.displayMedium) },
-                back = q?.let { qq -> { Text("${qq.distanceKm} km\n${qq.place}", style = MaterialTheme.typography.bodySmall, maxLines = 4) } })
+                back = q?.let { qq -> { Text(qq.label(), style = MaterialTheme.typography.bodySmall, maxLines = 4) } })
             val m = status?.media
-            dev.onbot.deskclock.ui.metro.MetroTile("now playing", Modifier.weight(2f).height(h)) {
+            dev.onbot.deskclock.ui.metro.MetroTile("now playing", Modifier.weight(2f).height(h),
+                onClick = if (m != null && m.playing) onOpenLed else null) {
                 Text(if (m != null && m.title.isNotBlank()) m.title else "nothing playing",
                     style = MaterialTheme.typography.titleLarge, maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

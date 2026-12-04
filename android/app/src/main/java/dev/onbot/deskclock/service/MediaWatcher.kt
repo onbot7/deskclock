@@ -67,7 +67,7 @@ class MediaWatcher(
 
     // force = false is deliberate. Some players fire onPlaybackStateChanged on
     // every position tick; forcing would mean an HTTP POST per tick. The dedupe
-    // key covers track + playing state, and the heartbeat carries position.
+    // key covers track, playing state and rate; the heartbeat carries position.
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = push(force = false)
         override fun onPlaybackStateChanged(state: PlaybackState?) = push(force = false)
@@ -88,8 +88,19 @@ class MediaWatcher(
                 if (!registered || !BridgeState.mediaAccess.value || controller == null) {
                     tryAttach()
                 }
-                push(force = false)
+                push(force = false, heartbeat = true)
             }
+        }
+    }
+
+    /** The clock restarted (its uptime went down): it lost the track, cover,
+     *  title images and song map, so send them all again now. */
+    fun clockRebooted() {
+        val s = snapNow() ?: snaps.value ?: return
+        lastKey = null
+        scope.launch {
+            runCatching { sendMedia(s, fromResend = true) }
+            runCatching { sendTrack(s, refresh = true) }
         }
     }
 
@@ -144,7 +155,7 @@ class MediaWatcher(
     private data class Snap(
         val title: String, val artist: String, val album: String,
         val duration: Long, val playing: Boolean, val position: Long,
-        val metadata: MediaMetadata,
+        val rate: Float, val metadata: MediaMetadata,
     ) {
         val track get() = "$title|$artist|$album"
     }
@@ -161,36 +172,44 @@ class MediaWatcher(
     @Volatile private var curArtId = ""
     @Volatile private var curTrack = ""
 
-    private fun push(force: Boolean) {
-        val c = controller ?: return
-        val metadata = c.metadata ?: return
+    /** The player's state right now, position extrapolated to this moment. */
+    private fun snapNow(): Snap? {
+        val c = controller ?: return null
+        val metadata = c.metadata ?: return null
         val state = c.playbackState
 
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-            ?: return
+            ?: return null
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
         val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val playing = state?.state == PlaybackState.STATE_PLAYING
-        val position = state?.position?.coerceAtLeast(0L) ?: 0L
+        // the session's position is only as fresh as the player's last report
+        // (often minutes old): extrapolate it to now
+        val position = state?.let { positionNow(it) }?.coerceAtLeast(0L) ?: 0L
+        val rate = state?.playbackSpeed?.takeIf { playing && it > 0f && !it.isNaN() } ?: 1f
+        return Snap(title, artist, album, duration, playing, position, rate, metadata)
+    }
 
-        // Heartbeats only matter while playing; a paused track has no moving parts.
-        if (!force && !playing) return
-
-        /* The 15 s heartbeat exists to carry playback position, so bucket it
-         * into the dedupe key. Without this the key never changed while a track
-         * played and a seek was invisible to the clock. */
-        val key = "$title|$artist|$album|$playing|$duration|${position / 5000}"
-        if (!force && key == lastKey) return
+    /** [heartbeat]: the periodic send that carries the position; it goes out
+     *  every [HEARTBEAT_MS] while playing, whatever the dedupe key says. */
+    private fun push(force: Boolean, heartbeat: Boolean = false) {
+        val s = snapNow() ?: return
+        BridgeState.playhead.value = dev.onbot.deskclock.util.Playhead(
+            dev.onbot.deskclock.util.SongSync.trackKey(s.artist, s.title), s.position,
+            android.os.SystemClock.elapsedRealtime(), s.rate, s.playing,
+        )
+        val key = mediaKey(s.track, s.duration, s.playing, s.rate)
+        if (!shouldSendMedia(force, heartbeat, s.playing, key, lastKey)) return
         lastKey = key
-        snaps.value = Snap(title, artist, album, duration, playing, position, metadata)
+        snaps.value = s
     }
 
     private fun startWorkers() {
         workers += scope.launch {
-            snaps.filterNotNull().collect { s -> runCatching { sendMedia(s) } }
+            snaps.filterNotNull().collect { s -> runCatching { sendMedia(s, fromResend = false) } }
         }
         workers += scope.launch {
             snaps.filterNotNull().distinctUntilChangedBy { it.track }.collectLatest { s ->
@@ -200,50 +219,69 @@ class MediaWatcher(
         }
     }
 
-    private suspend fun sendMedia(s: Snap) {
+    private suspend fun sendMedia(s: Snap, fromResend: Boolean) {
         val endpoint = settings.endpoint() ?: return
         val reply = Api.retryBusy {
             Api.postMedia(endpoint, MediaUpdate(
                 source = "APP", playing = s.playing, title = TextSanitizer.clean(s.title),
-                artist = TextSanitizer.clean(s.artist), album = TextSanitizer.clean(s.album), durationMs = s.duration, positionMs = s.position, rate = 1f,
+                artist = TextSanitizer.clean(s.artist), album = TextSanitizer.clean(s.album), durationMs = s.duration, positionMs = s.position, rate = s.rate,
                 artId = if (s.track == curTrack) curArtId else "",
             ))
         }
         BridgeState.lastMediaAt.value = System.currentTimeMillis()
         lyricsView = reply.lyricsView
         // the clock rebooted or lost the cover: resend this track's cover and text
-        if (reply.needArt && s.track == curTrack) scope.launch { runCatching { sendTrack(s, refresh = true) } }
+        if (reply.needArt && !fromResend && s.track == curTrack) scope.launch { runCatching { sendTrack(s, refresh = true) } }
         else if (++pushCount % 8 == 0 && s.track == curTrack) scope.launch { runCatching { sendText(s) } }
     }
 
-    /** Cover then title/artist for one track. The clock clears the text images
-     *  itself when /media reports a new title. */
+    /** Song map, cover, then title/artist for one track. Each step runs on
+     *  its own, so a cover upload the clock refuses can't cost the ring its
+     *  song map. The clock clears the text images itself when /media reports
+     *  a new title. */
     private suspend fun sendTrack(s: Snap, refresh: Boolean) = trackLock.withLock {
         val endpoint = settings.endpoint() ?: return@withLock
         if (!refresh || curArt == null || s.track != curTrack) {
             curTrack = s.track
-            curArt = withContext(Dispatchers.Default) { extractArt(s.metadata) }
+            curArt = withContext(Dispatchers.Default) { runCatching { extractArt(s.metadata) }.getOrNull() }
             curArtId = curArt?.let { sha256Short(it) } ?: ""
         }
+        // the song's shape for the ring's "song" effect (the clock drops it on
+        // a track change, so it goes with every track send). Lyrics first: the
+        // map is built from them.
+        runCatching { sendSongMap(endpoint, s) }
         val art = curArt
         if (art != null && (refresh || curArtId != lastArtId)) {
-            Api.retryBusy { Api.postArt(endpoint, curArtId, art) }
-            lastArtId = curArtId
-            BridgeState.lastArtAt.value = System.currentTimeMillis()
+            runCatching {
+                Api.retryBusy { Api.postArt(endpoint, curArtId, art) }
+                lastArtId = curArtId
+                BridgeState.lastArtAt.value = System.currentTimeMillis()
+            }
         }
-        sendText(s)
+        runCatching { sendText(s) }
+    }
+
+    private suspend fun sendSongMap(endpoint: dev.onbot.deskclock.data.Endpoint, s: Snap) {
+        // this track's saved live sync: the lyric lines follow its offset now,
+        // the clock gets it after the map (it clears sync on a track change)
+        val syncKey = dev.onbot.deskclock.util.SongSync.trackKey(s.artist, s.title)
+        if (syncKey != BridgeState.trackSyncKey.value) {
+            BridgeState.trackSync.value = syncKey?.let { settings.trackSync(it) } ?: dev.onbot.deskclock.util.TrackSync()
+            BridgeState.trackSyncKey.value = syncKey
+        }
+        // cached per track; the key is set only once a lookup finished, so a
+        // lookup cut short by a skip is redone next time
         if (s.track != lyricsKey) {
-            lyricsKey = s.track
             lyrics = emptyList()
             lyrics = Lyrics.fetch(s.title, s.artist, s.album, s.duration)
+            lyricsKey = s.track
         }
-        // the song's shape for the ring's "song" effect (the clock drops it on
-        // a track change, so it goes with every track send)
         // tempo: looked up once per track; only firmware 2.1.0+ takes it, and
         // only 30..260 BPM (anything else would get the whole map rejected)
         if (s.track != tempoKey) {
-            tempoKey = s.track
+            tempoBpm = 0.0
             tempoBpm = withContext(Dispatchers.IO) { tempo(s.artist, s.title) }
+            tempoKey = s.track
         }
         val fw = BridgeState.status.value?.fw.orEmpty()
         val takesTempo = dev.onbot.deskclock.net.FirmwareUpdate.newer(fw, "2.0.99")
@@ -255,7 +293,17 @@ class MediaWatcher(
             bpm > 0 -> dev.onbot.deskclock.util.SongMap.tempoOnly(bpm)
             else -> null
         }
-        if (map != null) runCatching { Api.retryBusy { Api.postSongMap(endpoint, map.body()) } }
+        BridgeState.songSource.value = when {
+            base != null -> "lyrics"
+            bpm > 0 -> "beat"
+            else -> "none"
+        }
+        if (map != null) Api.retryBusy { Api.postSongMap(endpoint, map.body()) }
+        val sync = BridgeState.trackSync.value
+        if (!sync.isDefault) runCatching {
+            Api.mediaSync(endpoint, sync.offsetMs, sync.bpm.takeIf { it > 0 },
+                sync.phaseMs.takeIf { sync.bpm > 0 })
+        }
     }
 
     private suspend fun sendText(s: Snap) {
@@ -283,6 +331,9 @@ class MediaWatcher(
         lyricsJob = scope.launch {
             var lastIdx = Int.MIN_VALUE
             var lastCheck = 0L
+            var shiftedFrom: List<dev.onbot.deskclock.util.Lrc.Line>? = null
+            var shiftedBy = 0
+            var shifted: List<dev.onbot.deskclock.util.Lrc.Line> = emptyList()
             while (isActive) {
                 delay(300)
                 val lines = lyrics
@@ -301,7 +352,13 @@ class MediaWatcher(
                     lastIdx = Int.MIN_VALUE
                     continue
                 }
-                val idx = dev.onbot.deskclock.util.Lrc.indexAt(lines, positionNow(state))
+                // the track's live sync offset moves every line (song time = position + offset)
+                val offset = BridgeState.trackSync.value.offsetMs
+                if (lines !== shiftedFrom || offset != shiftedBy) {
+                    shifted = dev.onbot.deskclock.util.Lrc.shifted(lines, offset)
+                    shiftedFrom = lines; shiftedBy = offset
+                }
+                val idx = dev.onbot.deskclock.util.Lrc.indexAt(shifted, positionNow(state))
                 if (idx == lastIdx) continue
                 val cur = if (idx >= 0) lines[idx].text else "\u266A"
                 val nxt = lines.getOrNull(idx + 1)?.text ?: ""
@@ -396,4 +453,19 @@ class MediaWatcher(
         // fewer radio wakeups while music is playing.
         private const val HEARTBEAT_MS = 15_000L
     }
+}
+
+/** Dedupe key for /media: what the clock can't work out by itself. Position
+ *  is left out on purpose (it moves every tick); the heartbeat carries it. */
+internal fun mediaKey(track: String, duration: Long, playing: Boolean, rate: Float): String =
+    "$track|$duration|$playing|$rate"
+
+/** Whether a /media push goes out: forced pushes always, heartbeats while
+ *  playing, player callbacks only when the key changed (play, pause, skip). */
+internal fun shouldSendMedia(
+    force: Boolean, heartbeat: Boolean, playing: Boolean, key: String, lastKey: String?,
+): Boolean = when {
+    force -> true
+    heartbeat -> playing
+    else -> key != lastKey
 }

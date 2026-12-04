@@ -274,8 +274,16 @@ void quake_update(quake_slide_t *s, const app_state_t *st)
 
     char age[32];
     quake_age_text(age, sizeof(age), q->age_s);
-    ui_label_fmt(s->meta, "%d km \xC2\xB7 %.0f km deep \xC2\xB7 %s",
-                          ui_quake_km(q), (double)q->depth_km, age);
+    /* Privacy: a far quake's distance plus its named epicentre would let
+     * anyone looking at the clock triangulate where it lives, so the
+     * distance only shows within 500 km (the API still reports it). */
+    bool far = ui_quake_km(q) > 500;
+    if (far) {
+        ui_label_fmt(s->meta, "%.0f km deep \xC2\xB7 %s", (double)q->depth_km, age);
+    } else {
+        ui_label_fmt(s->meta, "%d km \xC2\xB7 %.0f km deep \xC2\xB7 %s",
+                              ui_quake_km(q), (double)q->depth_km, age);
+    }
 
     /* nearby: radar instead of the world map */
     bool nearby = ui_quake_km(q) > 0 && ui_quake_km(q) <= 500;
@@ -283,8 +291,12 @@ void quake_update(quake_slide_t *s, const app_state_t *st)
         char src[8];
         snprintf(src, sizeof(src), "%s", q->src[0] ? q->src : "usgs");
         for (char *c = src; *c; c++) *c = (char)toupper((unsigned char)*c);
-        ui_label_fmt(s->kick, "%s \xC2\xB7 %d KM \xC2\xB7 %s", nearby ? "NEARBY" : "GLOBAL",
-                              ui_quake_km(q), src);
+        if (far) {
+            ui_label_fmt(s->kick, "GLOBAL \xC2\xB7 %s", src);
+        } else {
+            ui_label_fmt(s->kick, "%s \xC2\xB7 %d KM \xC2\xB7 %s", nearby ? "NEARBY" : "GLOBAL",
+                                  ui_quake_km(q), src);
+        }
     }
     if (nearby) {
         double brg = ui_quake_bearing(q) * M_PI / 180.0;

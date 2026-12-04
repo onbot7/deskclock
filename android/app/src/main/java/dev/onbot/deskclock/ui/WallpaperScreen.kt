@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.onbot.deskclock.data.WallpaperState
+import dev.onbot.deskclock.data.DeviceConfig
 import dev.onbot.deskclock.net.Api
 import dev.onbot.deskclock.net.BridgeState
 import dev.onbot.deskclock.ui.theme.TextFaint
@@ -93,14 +94,13 @@ fun WallpaperScreen(
                     WallpaperEncoder.prepare(context.contentResolver, uri)
                 }
                 Api.putWallpaperRaw(ep, slot, "Photo ${slot + 1}", pixels, preview)
-                val fresh = Api.wallpaper(ep)
-                val current = BridgeState.config.value ?: Api.config(ep)
-                val updated = current.copy(
+                Api.patchConfig(ep, mapOf("wallpaper_index" to slot))
+                val names = runCatching { Api.wallpaper(ep).slots.map { it.name } }.getOrNull()
+                val c = BridgeState.config.value ?: DeviceConfig()
+                BridgeState.config.value = c.copy(
                     wallpaperIndex = slot,
-                    wallpaperNames = fresh.slots.map { it.name },
+                    wallpaperNames = names ?: c.wallpaperNames,
                 )
-                Api.putConfig(ep, updated)
-                BridgeState.config.value = updated
             }.onSuccess {
                 snackbar("Wallpaper uploaded and applied")
                 reload++
@@ -111,13 +111,11 @@ fun WallpaperScreen(
 
     fun select(slot: Int) {
         val ep = endpoint ?: return
-        val current = BridgeState.config.value ?: return
-        val updated = current.copy(wallpaperIndex = slot)
         scope.launch {
             busy = true
-            runCatching { Api.putConfig(ep, updated) }
+            runCatching { Api.patchConfig(ep, mapOf("wallpaper_index" to slot)) }
                 .onSuccess {
-                    BridgeState.config.value = updated
+                    BridgeState.config.value = (BridgeState.config.value ?: DeviceConfig()).copy(wallpaperIndex = slot)
                     snackbar("Wallpaper switched")
                     reload++
                 }

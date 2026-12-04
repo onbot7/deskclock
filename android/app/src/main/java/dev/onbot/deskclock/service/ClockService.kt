@@ -115,6 +115,8 @@ class ClockService : Service() {
                     // Clock has no quake, or just rebooted: refill it now rather
                     // than on the next 5-minute round.
                     if (status.quake == null || status.uptimeS < lastUptime) quakeFetcher?.pushNow()
+                    // rebooted: it lost the track, cover and song map too
+                    if (status.uptimeS < lastUptime) mediaWatcher?.clockRebooted()
                     lastUptime = status.uptimeS
 
                     if (BridgeState.config.value == null) {

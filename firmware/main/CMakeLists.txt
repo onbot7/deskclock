@@ -9,6 +9,7 @@ idf_component_register(
         "app_state.c"
         "config.c"
         "display.c"
+        "picture.c"
         "diag.c"
         "hangwd.c"
         "evlog.c"
@@ -30,6 +31,7 @@ idf_component_register(
         "wallpaper.c"
         "pngdec.c"
         "led.c"
+        "led_fx.c"
         "touch.c"
         "http_server.c"
         "wifi.c"
@@ -70,3 +72,7 @@ idf_component_register(
         "ui"
         "feeds"
 )
+
+# The picture pipeline runs per pixel in every flush: build it for speed
+# (the rest of the firmware is -Os to fit the app slot).
+set_source_files_properties(picture.c PROPERTIES COMPILE_OPTIONS "-O2")

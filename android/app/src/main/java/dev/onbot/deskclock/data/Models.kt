@@ -47,6 +47,20 @@ data class Status(
     val recovery: Boolean = false,
     /** Music slide held on the clock: send synced lyric lines. */
     @SerialName("lyrics_view") val lyricsView: Boolean = false,
+    /** Quiet hours are active right now (ring dimmed to a warm colour). */
+    val quiet: Boolean = false,
+    /** The song map the clock holds for the "song" LED effect. */
+    val song: SongStatus? = null,
+)
+
+@Serializable
+data class SongStatus(
+    val map: Boolean = false,
+    val sections: Int = 0,
+    val lines: Int = 0,
+    val bpm: Double = 0.0,
+    /** Live sync the app set for this track (POST /media/sync). */
+    @SerialName("offset_ms") val offsetMs: Int = 0,
 )
 
 @Serializable
@@ -94,7 +108,17 @@ data class QuakeInfo(
     @SerialName("est_mmi") val estMmi: Int = 0,
     val mmi: Int? = null,
     @SerialName("age_s") val ageS: Long = 0,
-)
+) {
+    /** Tile text. Privacy: the distance shows only for quakes within
+     *  [SHOW_DISTANCE_MAX_KM]; a far distance plus a named epicentre would
+     *  let anyone work out where the clock lives. */
+    fun label(): String = quakeLabel(distanceKm, place)
+}
+
+const val SHOW_DISTANCE_MAX_KM = 500
+
+fun quakeLabel(distanceKm: Int, place: String): String =
+    if (distanceKm in 0..SHOW_DISTANCE_MAX_KM) "$distanceKm km\n$place" else place
 
 @Serializable
 data class OtaInfo(
@@ -123,6 +147,9 @@ data class DeviceConfig(
     @SerialName("led_intensity") val ledIntensity: Int = 128,
     @SerialName("quiet_start") val quietStart: String = "23:00",
     @SerialName("quiet_end") val quietEnd: String = "07:00",
+    @SerialName("quiet_enabled") val quietEnabled: Boolean = true,
+    /** LED ring current cap in mA (app offers 20..420). */
+    @SerialName("led_max_ma") val ledMaxMa: Int = 250,
     @SerialName("near_radius_km") val nearRadiusKm: Int = 300,
     @SerialName("near_min_mag") val nearMinMag: Float = 3.5f,
     @SerialName("global_min_mag") val globalMinMag: Float = 6.0f,
@@ -144,6 +171,41 @@ data class DeviceConfig(
     @SerialName("lcd_voff") val lcdVoff: Int = 0x06,
     @SerialName("bl_day") val blDay: Int = 100,
     @SerialName("bl_night") val blNight: Int = 25,
+    /** Display saturation, percent (0..200). */
+    @SerialName("lcd_sat") val lcdSat: Int = 100,
+    /** Picture: exposure, contrast, highlights, shadows, warmth, tint and
+     *  vibrance -100..100 (0); gamma 50..200 (100 = 1.00); sharpen 0..100. */
+    @SerialName("lcd_exposure") val lcdExposure: Int = 0,
+    @SerialName("lcd_contrast") val lcdContrast: Int = 0,
+    @SerialName("lcd_gamma") val lcdGamma: Int = 100,
+    @SerialName("lcd_highlights") val lcdHighlights: Int = 0,
+    @SerialName("lcd_shadows") val lcdShadows: Int = 0,
+    @SerialName("lcd_warmth") val lcdWarmth: Int = 0,
+    @SerialName("lcd_tint") val lcdTint: Int = 0,
+    @SerialName("lcd_vibrance") val lcdVibrance: Int = 0,
+    @SerialName("lcd_sharpen") val lcdSharpen: Int = 0,
+)
+
+/** Picture keys at their defaults: one /config patch resets them all. */
+val PICTURE_DEFAULTS: Map<String, Int> = linkedMapOf(
+    "lcd_exposure" to 0, "lcd_contrast" to 0, "lcd_gamma" to 100, "lcd_highlights" to 0,
+    "lcd_shadows" to 0, "lcd_warmth" to 0, "lcd_tint" to 0, "lcd_vibrance" to 0,
+    "lcd_sat" to 100, "lcd_sharpen" to 0,
+)
+
+/** Highest LED current the app offers (firmware 2.1.4+ takes up to 420). */
+const val LED_MAX_MA_LIMIT = 420
+
+/** GET /led/state: what the ring shows right now, 7 pixels as [r,g,b]. */
+@Serializable
+data class LedState(
+    val mode: String = "",
+    val palette: String = "",
+    @SerialName("effective_palette") val effectivePalette: String = "",
+    val preview: Boolean = false,
+    val quiet: Boolean = false,
+    val ma: Double = 0.0,
+    val px: List<List<Int>> = emptyList(),
 )
 
 @Serializable
@@ -202,6 +264,8 @@ data class CmdBody(
     val reboot: Boolean? = null,
     @SerialName("preview_boot") val previewBoot: Boolean? = null,
     val showcase: Boolean? = null,
+    /** Put every LED setting back to its default on the clock. */
+    @SerialName("led_reset") val ledReset: Boolean? = null,
 )
 
 // ---------------------------------------------------------------------------

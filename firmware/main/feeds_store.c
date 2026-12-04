@@ -303,6 +303,11 @@ bool feeds_text_take(int slot, uint8_t **body, size_t *len)
 
 static songmap_t s_song;
 static bool s_song_ok;
+/* live sync (POST /media/sync), RAM only */
+static int32_t s_sync_offset;
+static float s_sync_bpm;
+static int64_t s_sync_phase;
+static bool s_sync_has_phase;
 
 bool feeds_song_set(const char *body)
 {
@@ -323,35 +328,77 @@ bool feeds_song_set(const char *body)
 
 void feeds_song_clear(void)
 {
+    xSemaphoreTake(s_mu, portMAX_DELAY);
     s_song_ok = false;
+    s_sync_offset = 0;
+    s_sync_bpm = 0.0f;
+    s_sync_has_phase = false;
+    xSemaphoreGive(s_mu);
 }
 
-bool feeds_song_sample(uint32_t pos_ms, int *key, int *prev_key, uint32_t *since_sec, uint32_t *since_line,
-                       uint32_t *since_beat, uint32_t *beat_ms)
+void feeds_song_sync(const int32_t *offset_ms, const float *bpm, const int64_t *phase_ms)
 {
-    if (!s_song_ok) {
-        return false;
-    }
     xSemaphoreTake(s_mu, portMAX_DELAY);
-    int i = songmap_section_at(&s_song, pos_ms);
-    int l = songmap_line_at(&s_song, pos_ms);
-    *key = i >= 0 ? s_song.sec_key[i] : 0;
-    *prev_key = i > 0 ? s_song.sec_key[i - 1] : *key;
-    *since_sec = i >= 0 ? pos_ms - s_song.sec_ms[i] : UINT32_MAX;
-    *since_line = l >= 0 ? pos_ms - s_song.line_ms[l] : UINT32_MAX;
-    /* the beat grid, when the phone found the tempo: ms since the last beat */
-    *since_beat = UINT32_MAX;
-    *beat_ms = 0;
-    if (s_song.bpm > 0 && pos_ms >= s_song.beat_ofs_ms) {
-        /* phase from the exact period: a whole-ms period drifts a beat off
-         * within minutes (123 BPM = 487.8 ms) */
-        double period = 60000.0 / (double)s_song.bpm;
-        double t = (double)(pos_ms - s_song.beat_ofs_ms);
-        *beat_ms = (uint32_t)(period + 0.5);
-        *since_beat = (uint32_t)fmod(t, period);
+    if (offset_ms) {
+        s_sync_offset = *offset_ms;
+    }
+    if (bpm) {
+        s_sync_bpm = *bpm > 0.0f ? *bpm : 0.0f;
+        if (*bpm <= 0.0f && !phase_ms) {
+            s_sync_has_phase = false;
+        }
+    }
+    if (phase_ms) {
+        s_sync_phase = *phase_ms;
+        s_sync_has_phase = true;
     }
     xSemaphoreGive(s_mu);
-    return true;
+}
+
+/* the grid in use: tap tempo, else the map's; under s_mu */
+static float grid_locked(int64_t *phase)
+{
+    float bpm = s_sync_bpm > 0.0f ? s_sync_bpm : (s_song_ok ? s_song.bpm : 0.0f);
+    *phase = s_sync_has_phase ? s_sync_phase : (s_song_ok ? (int64_t)s_song.beat_ofs_ms : 0);
+    return bpm;
+}
+
+bool feeds_song_info(int *sections, int *lines, float *bpm, int32_t *offset_ms)
+{
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    bool ok = s_song_ok;
+    int64_t phase;
+    *sections = ok ? s_song.nsec : 0;
+    *lines = ok ? s_song.nlines : 0;
+    *bpm = grid_locked(&phase);
+    *offset_ms = s_sync_offset;
+    xSemaphoreGive(s_mu);
+    return ok;
+}
+
+void feeds_song_sample(uint32_t pos_ms, song_sample_t *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->since_sec = o->since_line = o->since_beat = UINT32_MAX;
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    int64_t p = (int64_t)pos_ms + s_sync_offset;
+    uint32_t pos = p < 0 ? 0 : (uint32_t)p;
+    if (s_song_ok) {
+        int i = songmap_section_at(&s_song, pos);
+        int l = songmap_line_at(&s_song, pos);
+        o->map = true;
+        o->key = i >= 0 ? s_song.sec_key[i] : 0;
+        o->prev_key = i > 0 ? s_song.sec_key[i - 1] : o->key;
+        o->since_sec = i >= 0 ? pos - s_song.sec_ms[i] : UINT32_MAX;
+        o->since_line = l >= 0 ? pos - s_song.line_ms[l] : UINT32_MAX;
+    }
+    int64_t phase;
+    float bpm = grid_locked(&phase);
+    if (!songmap_beat(bpm, phase, p, &o->since_beat, &o->beat_ms, &o->beat_n)) {
+        o->since_beat = UINT32_MAX;
+        o->beat_ms = 0;
+    }
+    xSemaphoreGive(s_mu);
 }
 
 bool feeds_alert_take(void)

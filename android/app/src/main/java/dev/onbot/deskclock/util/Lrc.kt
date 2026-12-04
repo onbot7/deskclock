@@ -23,6 +23,11 @@ object Lrc {
         return out.sortedBy { it.timeMs }
     }
 
+    /** Lines moved by a sync offset (song time = position + offset), so a
+     *  positive offset shows each line earlier. Order is kept. */
+    fun shifted(lines: List<Line>, offsetMs: Int): List<Line> =
+        if (offsetMs == 0) lines else lines.map { it.copy(timeMs = it.timeMs - offsetMs) }
+
     /** Index of the line being sung at [positionMs], or -1 before the first. */
     fun indexAt(lines: List<Line>, positionMs: Long): Int {
         var lo = 0
