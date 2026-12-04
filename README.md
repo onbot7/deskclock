@@ -70,7 +70,7 @@ No board? `tools/qemu.sh --graphics` runs the firmware in QEMU with the API on p
 
 On its own the clock only talks to Open-Meteo (weather), NTP (time) and Last.fm if you set a username. Earthquake data and everything personal come from your phone over your local network. To pair, you read the API token off the clock's own screen; the clock never sends it to a device that hasn't paired. Logs don't contain the token, keys, or your location.
 
-The optional tempo lookup (`cloud/tempo`) is a small function you deploy yourself.
+The phone app contacts a few services for music: LRCLIB for synced lyrics, iTunes Search for covers, and the Desk Clock tempo service (`cloud/tempo`, hosted on Vercel) for each song's tempo. Each one receives only the artist and title of what's playing (and, like any web request, your IP address); no account, token or location. In Settings > Music you can point the tempo lookup at your own copy of `cloud/tempo`, or clear it to turn it off. Earthquakes come from USGS and EMSC, fetched by the phone.
 
 ## Layout
 
